@@ -1,0 +1,1122 @@
+---
+title: "Learning with Fewer Labeled Examples"
+subtitle: "Label spreading and self-training on handwritten digits with only a few labels, and active learning that chooses which digits to label."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 19
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import entropy
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.semi_supervised import LabelSpreading, SelfTrainingClassifier
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 19: Learning with Fewer Labeled Examples](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=657) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[scikit-learn](https://scikit-learn.org/stable/)** and **[pandas](https://pandas.pydata.org/docs/)** to classify handwritten digits from a few dozen labels, first by borrowing strength from the unlabeled images and then by choosing which images to label, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `fewer-labels`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Learning with Fewer Labeled Examples"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named fewer-labels. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Learning with Fewer Labeled Examples\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Many ML models, especially neural networks, often have many more parameters than we have labeled training examples. This is particularly a problem when you do not have a large labeled training set.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface, and the entropy function of **SciPy**, along with the **scikit-learn** tools for its bundled digits data, splitting data, logistic regression, label spreading, and self-training. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface, and the entropy function of SciPy, along with the scikit-learn tools for its bundled digits data, splitting data, logistic regression, label spreading, and self-training. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import entropy
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.semi_supervised import LabelSpreading, SelfTrainingClassifier
+```
+
+###
+
+The digits ship inside **scikit-learn**, so this tutorial downloads nothing. The chapter's other methods, data augmentation and transfer learning, usually train large neural networks with a library such as **[PyTorch](https://pytorch.org/docs/stable/)** or **[JAX](https://docs.jax.dev/)**, starting from a model that someone else has already trained.
+
+## Semi-supervised learning
+
+This section hides all but 30 of the labels on the training digits and asks how much the unlabeled images can make up for the rest.
+
+### Exercise 1
+
+Add a chunk that loads the digits bundled with **scikit-learn**, prints the shape of its images and of its table of pixels, and counts the images of each digit. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that loads the digits bundled with scikit-learn, prints the shape of its images and of its table of pixels, and counts the images of each digit. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-1-answer
+#| echo: true
+digits = load_digits()
+print(digits.images.shape, digits.data.shape)
+pd.Series(digits.target).value_counts().sort_index()
+```
+
+###
+
+There are 1,797 images of 8 by 8 pixels, and each one is also stored as a row of 64 numbers, with about 180 images of each digit. They are the test set of the UCI handwritten digits data, written on a preprinted form by 13 people.
+
+### Exercise 2
+
+Change the code to show the first image as an 8 by 8 table of whole numbers, and print its label. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the first image as an 8 by 8 table of whole numbers, and print its label. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-2-answer
+#| echo: true
+digits = load_digits()
+print("Label:", digits.target[0])
+pd.DataFrame(digits.images[0]).astype(int)
+```
+
+###
+
+The large numbers trace a ring, the outline of a 0. The dataset's documentation says that each original drawing was "divided into nonoverlapping blocks of 4x4 and the number of on pixels are counted in each block," so every value runs from 0 to 16.
+
+### Exercise 3
+
+Change the code to divide the pixels by 16 and split the images into a training set and a test set of a quarter of them, with seed 0. Print the shapes of the two sets of pixels. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-3
+#| echo: false
+learnr2::question(
+  "Change the code to divide the pixels by 16 and split the images into a training set and a test set of a quarter of them, with seed 0. Print the shapes of the two sets of pixels. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-3-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+print(X_train.shape, X_test.shape)
+```
+
+###
+
+The 1,347 training images stand in for a large collection that someone would have to label by hand, and the 450 test images keep their labels so that every model can be scored. However, in many practical applications it is expensive to obtain this labeled data.
+
+### Exercise 4
+
+Keep the labels of 30 training images chosen at random with seed 0, and mark the other training labels as unknown with the value -1. Count the training images with each label. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-4
+#| echo: false
+learnr2::question(
+  "Keep the labels of 30 training images chosen at random with seed 0, and mark the other training labels as unknown with the value -1. Count the training images with each label. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-4-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+y_partial = np.full(len(y_train), -1)
+y_partial[order[:30]] = y_train[order[:30]]
+pd.Series(y_partial).value_counts().sort_index()
+```
+
+###
+
+Only 30 of the 1,347 training images keep a label, with just one each for the digits 0 and 6. Semi-supervised learning can alleviate the need for labeled data by taking advantage of unlabeled data.
+
+### Exercise 5
+
+Fit a logistic regression to the 30 labeled training images alone, and show its accuracy on the test images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-5
+#| echo: false
+learnr2::question(
+  "Fit a logistic regression to the 30 labeled training images alone, and show its accuracy on the test images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-5-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+y_partial = np.full(len(y_train), -1)
+y_partial[order[:30]] = y_train[order[:30]]
+labeled = y_partial != -1
+model = LogisticRegression().fit(X_train[labeled], y_partial[labeled])
+print("Test accuracy:", round(model.score(X_test, y_test), 3))
+```
+
+###
+
+Trained on 30 images, logistic regression gets 0.731 of the test images right, and it ignores the 1,317 unlabeled images entirely. The general goal of semi-supervised learning is to allow the model to learn the high-level structure of the data distribution from unlabeled data and only rely on the labeled data for learning the fine-grained details of a given task.
+
+### Exercise 6
+
+*Self-training* lets a model label the unlabeled images itself, keep the pseudo-labels it is confident about, and refit on them, round after round.
+
+Replace the model with self-training around the same logistic regression, fit to all the training images with their partial labels. Show its test accuracy, how many unlabeled images it gave a pseudo-label, and the share of those pseudo-labels that are right. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-6
+#| echo: false
+learnr2::question(
+  "Self-training lets a model label the unlabeled images itself, keep the pseudo-labels it is confident about, and refit on them, round after round. Replace the model with self-training around the same logistic regression, fit to all the training images with their partial labels. Show its test accuracy, how many unlabeled images it gave a pseudo-label, and the share of those pseudo-labels that are right. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-6-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+y_partial = np.full(len(y_train), -1)
+y_partial[order[:30]] = y_train[order[:30]]
+model = SelfTrainingClassifier(LogisticRegression()).fit(X_train, y_partial)
+pseudo = model.labeled_iter_ > 0
+print("Test accuracy:", round(model.score(X_test, y_test), 3))
+print("Pseudo-labels:", pseudo.sum())
+print("Pseudo-labels right:", round((model.transduction_[pseudo] == y_train[pseudo]).mean(), 3))
+```
+
+###
+
+Self-training can suffer from an obvious problem: If the model generates incorrect predictions for unlabeled data and then is re-trained on these incorrect predictions, it can become progressively worse and worse at the intended classification task until it eventually learns a totally invalid solution. Here 1,046 images get a pseudo-label, only 0.581 of them right, and test accuracy falls from 0.731 to 0.504.
+
+### Exercise 7
+
+Replace self-training with label spreading, the version of label propagation in scikit-learn, over a graph that joins each training image to its 10 nearest neighbors. Show its test accuracy, and the share of the unlabeled training images whose guessed label is right. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-7
+#| echo: false
+learnr2::question(
+  "Replace self-training with label spreading, the version of label propagation in scikit-learn, over a graph that joins each training image to its 10 nearest neighbors. Show its test accuracy, and the share of the unlabeled training images whose guessed label is right. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-7-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+y_partial = np.full(len(y_train), -1)
+y_partial[order[:30]] = y_train[order[:30]]
+model = LabelSpreading(kernel="knn", n_neighbors=10).fit(X_train, y_partial)
+unlabeled = y_partial == -1
+print("Test accuracy:", round(model.score(X_test, y_test), 3))
+print("Guesses right:", round((model.transduction_[unlabeled] == y_train[unlabeled]).mean(), 3))
+```
+
+###
+
+Label propagation first constructs a graph where the nodes are the data examples and the edge weights represent the degree of similarity. Spread along that graph, the same 30 labels give a test accuracy of 0.907, and 0.873 of the unlabeled training images get the right guess.
+
+### Exercise 8
+
+Change the code to make a table of the test accuracy of logistic regression alone, self-training, and label spreading when the first 30, 50, 100, 200, 500, or 1,000 training images in the same random order keep their labels. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-8
+#| echo: false
+learnr2::question(
+  "Change the code to make a table of the test accuracy of logistic regression alone, self-training, and label spreading when the first 30, 50, 100, 200, 500, or 1,000 training images in the same random order keep their labels. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-8-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+rows = []
+for n in [30, 50, 100, 200, 500, 1000]:
+    y_partial = np.full(len(y_train), -1)
+    y_partial[order[:n]] = y_train[order[:n]]
+    labeled = y_partial != -1
+    rows.append({
+        "labels": n,
+        "logistic": LogisticRegression().fit(X_train[labeled], y_partial[labeled]).score(X_test, y_test),
+        "self_training": SelfTrainingClassifier(LogisticRegression()).fit(X_train, y_partial).score(X_test, y_test),
+        "spreading": LabelSpreading(kernel="knn", n_neighbors=10).fit(X_train, y_partial).score(X_test, y_test),
+    })
+accuracy = pd.DataFrame(rows).round(3)
+accuracy
+```
+
+###
+
+Label spreading leads at every size, by 0.176 over logistic regression alone at 30 labels, while self-training trails logistic regression until 100 labels. The help from the unlabeled images shrinks as labels grow, to 0.020 at 1,000 labels.
+
+### Exercise 9
+
+Change the code to plot the test accuracy of the three methods against the number of labels, with the number of labels on a log scale. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: semi-supervised-learning-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the test accuracy of the three methods against the number of labels, with the number of labels on a log scale. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-9-answer
+#| echo: true
+#| fig-alt: "Line chart of test accuracy against the number of labeled training images, from 30 to 1,000 on a log scale, for logistic regression, self-training, and label spreading. Label spreading is highest throughout, near 0.9 at 30 labels, while self-training starts lowest, near 0.5, and catches up with the others by 100 labels."
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+rows = []
+for n in [30, 50, 100, 200, 500, 1000]:
+    y_partial = np.full(len(y_train), -1)
+    y_partial[order[:n]] = y_train[order[:n]]
+    labeled = y_partial != -1
+    rows.append({
+        "labels": n,
+        "logistic": LogisticRegression().fit(X_train[labeled], y_partial[labeled]).score(X_test, y_test),
+        "self_training": SelfTrainingClassifier(LogisticRegression()).fit(X_train, y_partial).score(X_test, y_test),
+        "spreading": LabelSpreading(kernel="knn", n_neighbors=10).fit(X_train, y_partial).score(X_test, y_test),
+    })
+accuracy = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for method in ["logistic", "self_training", "spreading"]:
+    ax.plot(accuracy["labels"], accuracy[method], marker="o", label=method)
+ax.set_xscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+On a log scale each step to the right multiplies the number of labels, so the stretch from 30 to 100 labels gets as much room as the stretch from 300 to 1,000. That first stretch is where the three methods differ most.
+
+### Exercise 10
+
+Finish the plot. Show accuracy as a percentage, give the lines readable names, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: semi-supervised-learning-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show accuracy as a percentage, give the lines readable names, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: semi-supervised-learning-10-answer
+#| echo: true
+#| fig-alt: "Finished line chart of accuracy on 450 test images against the number of labeled training images, 30 to 1,000 on a log scale, for logistic regression on the labeled images only, self-training, and label spreading. Label spreading starts near 91% and stays highest, self-training starts lowest near 50% and passes logistic regression by 100 labels, and all three end between 95% and 98%, as the subtitle says."
+from matplotlib.ticker import PercentFormatter
+
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+rows = []
+for n in [30, 50, 100, 200, 500, 1000]:
+    y_partial = np.full(len(y_train), -1)
+    y_partial[order[:n]] = y_train[order[:n]]
+    labeled = y_partial != -1
+    rows.append({
+        "labels": n,
+        "logistic": LogisticRegression().fit(X_train[labeled], y_partial[labeled]).score(X_test, y_test),
+        "self_training": SelfTrainingClassifier(LogisticRegression()).fit(X_train, y_partial).score(X_test, y_test),
+        "spreading": LabelSpreading(kernel="knn", n_neighbors=10).fit(X_train, y_partial).score(X_test, y_test),
+    })
+accuracy = pd.DataFrame(rows)
+names = {
+    "logistic": "Logistic regression, labeled images only",
+    "self_training": "Self-training",
+    "spreading": "Label spreading",
+}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for method, name in names.items():
+    ax.plot(accuracy["labels"], accuracy[method], marker="o", label=name)
+ax.set_xscale("log")
+ax.set_xticks(accuracy["labels"], labels=accuracy["labels"])
+ax.minorticks_off()
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Test Accuracy by Number of Labeled Training Digits", fontweight="bold")
+ax.set_title("With 30 labels, label spreading reaches 91% while self-training falls to 50%", fontsize=10, color="#444444")
+ax.set_xlabel("Labeled training images (log scale), of 1,347")
+ax.set_ylabel("Accuracy on 450 test images")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: UCI handwritten digits, as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Label spreading scores each test image by its nearest neighbors among the training images. The overall approach can be seen as a form of transductive learning, since it is learning to predict labels for a fixed unlabeled dataset, rather than learning a model that generalizes.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: semi-supervised-learning-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows test accuracy on the digits as the number of labeled training images grows from 30 to 1,000, for three methods. Label spreading is best throughout and reaches 91% with only 30 labels, while self-training starts at 50%, below logistic regression alone, and the three come together once there are hundreds of labels.
+
+###
+
+A basic assumption of many semi-supervised learning methods is that the decision boundary between classes should fall in a low-density region of the data manifold. Handwritten digits suit that assumption well, because images of the same digit form tight groups with few images in between.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add semi-supervised digits
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: semi-supervised-learning-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add semi-supervised digits\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+fewer-labels $ git log --oneline -3
+7c2e9b1 Add semi-supervised digits
+d40a6f3 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Many data-poor tasks have some high-level structural similarity to other data-rich tasks. A model pre-trained on millions of photos and then fine-tuned on a few labeled images is the usual way to use that similarity for pictures.
+
+## Active learning
+
+This section starts with 10 labeled digits and adds 10 more at a time, either chosen at random or chosen because the model is least sure about them.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd` that loads the digits, divides the pixels by 16, and splits them with seed 0 as before. Take the first 10 images of the same random order, with seed 0, as the starting labels, and show their digits. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: active-learning-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that loads the digits, divides the pixels by 16, and splits them with seed 0 as before. Take the first 10 images of the same random order, with seed 0, as the starting labels, and show their digits. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-1-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+start = order[:10]
+np.sort(y_train[start])
+```
+
+###
+
+The 10 random images include only 6 of the 10 digits, with three 8s and no 0, 1, 6, or 9. In pool-based active learning, there is a large, but fixed, set of unlabeled data points, and the algorithm gets to ask for a label for one or more of these points.
+
+### Exercise 2
+
+Fit a logistic regression to those 10 labeled images. Show the digits it knows about and its accuracy on the test images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: active-learning-2
+#| echo: false
+learnr2::question(
+  "Fit a logistic regression to those 10 labeled images. Show the digits it knows about and its accuracy on the test images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-2-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+start = order[:10]
+model = LogisticRegression().fit(X_train[start], y_train[start])
+print("Known digits:", model.classes_)
+print("Test accuracy:", round(model.score(X_test, y_test), 3))
+```
+
+###
+
+A classifier can only predict the digits it has seen, so every 0, 1, 6, and 9 in the test set is wrong, and the accuracy is 0.331. The other 1,337 training images form the pool of unlabeled images that the model may ask about.
+
+### Exercise 3
+
+For every unlabeled training image, compute the entropy of the model's predicted probabilities. Show the 5 images with the highest entropy, with their entropy, the predicted digit, and the true digit. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: active-learning-3
+#| echo: false
+learnr2::question(
+  "For every unlabeled training image, compute the entropy of the model's predicted probabilities. Show the 5 images with the highest entropy, with their entropy, the predicted digit, and the true digit. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-3-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+start = order[:10]
+model = LogisticRegression().fit(X_train[start], y_train[start])
+pool = np.setdiff1d(np.arange(len(y_train)), start)
+pd.DataFrame({
+    "image": pool,
+    "entropy": entropy(model.predict_proba(X_train[pool]), axis=1),
+    "predicted": model.predict(X_train[pool]),
+    "true": y_train[pool],
+}).nlargest(5, "entropy").round(3)
+```
+
+###
+
+Asking for the labels of the images whose predicted digit is most uncertain is called *maximum entropy sampling*, or uncertainty sampling. With 6 known digits the entropy can be at most about 1.79, and the top images come close, at 1.749 and below.
+
+### Exercise 4
+
+In your own words, what is active learning?
+
+```{r}
+#| label: active-learning-4
+#| echo: false
+learnr2::question(
+  "In your own words, what is active learning?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Active learning lets the model choose which unlabeled examples a person should label next, instead of labeling examples at random. The aim is to reach good accuracy with as few labels as possible, for example by asking about the examples the model is least sure of.
+
+###
+
+However, this can have problems with examples which are inherently ambiguous or mislabeled. A badly written digit stays uncertain no matter how many labels the model gets, so asking about it teaches little.
+
+### Exercise 5
+
+Change the code to run 39 rounds of each strategy from the same 10 labels, up to 400 labels. Uncertainty sampling adds the 10 unlabeled images with the highest entropy, and random sampling adds the next 10 in the random order. Show the test accuracy of both after 10, 30, 50, 100, 200, and 400 labels. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: active-learning-5
+#| echo: false
+learnr2::question(
+  "Change the code to run 39 rounds of each strategy from the same 10 labels, up to 400 labels. Uncertainty sampling adds the 10 unlabeled images with the highest entropy, and random sampling adds the next 10 in the random order. Show the test accuracy of both after 10, 30, 50, 100, 200, and 400 labels. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-5-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+labeled = {"random": list(order[:10]), "uncertainty": list(order[:10])}
+history = []
+for n in range(10, 410, 10):
+    for strategy, chosen in labeled.items():
+        model = LogisticRegression().fit(X_train[chosen], y_train[chosen])
+        history.append({"labels": n, "strategy": strategy,
+                        "accuracy": model.score(X_test, y_test)})
+        if strategy == "random":
+            labeled["random"] = list(order[:n + 10])
+        else:
+            pool = np.setdiff1d(np.arange(len(y_train)), chosen)
+            uncertainty = entropy(model.predict_proba(X_train[pool]), axis=1)
+            labeled["uncertainty"] = chosen + list(pool[np.argsort(uncertainty)[-10:]])
+history = pd.DataFrame(history)
+history.pivot(index="labels", columns="strategy", values="accuracy").loc[
+    [10, 30, 50, 100, 200, 400]].round(3)
+```
+
+###
+
+Uncertainty sampling trails random sampling at first, 0.549 against 0.731 after 30 labels, draws level near 200, and leads at 400, 0.967 against 0.949. Random sampling is the baseline that any active learning method has to beat.
+
+### Exercise 6
+
+Add to the table the number of different digits each strategy has labeled, and show every round up to 100 labels. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: active-learning-6
+#| echo: false
+learnr2::question(
+  "Add to the table the number of different digits each strategy has labeled, and show every round up to 100 labels. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-6-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+labeled = {"random": list(order[:10]), "uncertainty": list(order[:10])}
+history = []
+for n in range(10, 410, 10):
+    for strategy, chosen in labeled.items():
+        model = LogisticRegression().fit(X_train[chosen], y_train[chosen])
+        history.append({"labels": n, "strategy": strategy,
+                        "accuracy": model.score(X_test, y_test),
+                        "digits_seen": len(model.classes_)})
+        if strategy == "random":
+            labeled["random"] = list(order[:n + 10])
+        else:
+            pool = np.setdiff1d(np.arange(len(y_train)), chosen)
+            uncertainty = entropy(model.predict_proba(X_train[pool]), axis=1)
+            labeled["uncertainty"] = chosen + list(pool[np.argsort(uncertainty)[-10:]])
+history = pd.DataFrame(history)
+history.pivot(index="labels", columns="strategy",
+              values=["accuracy", "digits_seen"]).loc[:100].round(3)
+```
+
+###
+
+Random sampling has all 10 digits by 30 labels, but uncertainty sampling needs 100, and the last digit it finds is 1. The model can only spread its probability over the digits it knows, so an image of an unseen digit need not look uncertain to it.
+
+### Exercise 7
+
+Change the code to count how many images of each digit the two strategies have labeled once they reach 400 labels. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: active-learning-7
+#| echo: false
+learnr2::question(
+  "Change the code to count how many images of each digit the two strategies have labeled once they reach 400 labels. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-7-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+labeled = {"random": list(order[:10]), "uncertainty": list(order[:10])}
+for n in range(10, 400, 10):
+    for strategy, chosen in labeled.items():
+        model = LogisticRegression().fit(X_train[chosen], y_train[chosen])
+        if strategy == "random":
+            labeled["random"] = list(order[:n + 10])
+        else:
+            pool = np.setdiff1d(np.arange(len(y_train)), chosen)
+            uncertainty = entropy(model.predict_proba(X_train[pool]), axis=1)
+            labeled["uncertainty"] = chosen + list(pool[np.argsort(uncertainty)[-10:]])
+pd.DataFrame({strategy: pd.Series(y_train[chosen]).value_counts().sort_index()
+              for strategy, chosen in labeled.items()}).rename_axis("digit")
+```
+
+###
+
+By 400 labels, uncertainty sampling has asked for 64 ones, 65 eights, and 50 nines, but only 24 zeros and 26 sixes, while random sampling takes between 35 and 48 of each digit. It spends its labels on the digits that are hard to tell apart and few on the easy ones.
+
+### Exercise 8
+
+Change the code to plot the test accuracy of both strategies against the number of labels, after every round from 10 to 400. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: active-learning-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot the test accuracy of both strategies against the number of labels, after every round from 10 to 400. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-8-answer
+#| echo: true
+#| fig-alt: "Line chart of test accuracy against the number of labeled training images, from 10 to 400, for random sampling and uncertainty sampling. Both rise steeply from about 0.33, random sampling is ahead until about 200 labels, and uncertainty sampling is slightly ahead after that."
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+labeled = {"random": list(order[:10]), "uncertainty": list(order[:10])}
+history = []
+for n in range(10, 410, 10):
+    for strategy, chosen in labeled.items():
+        model = LogisticRegression().fit(X_train[chosen], y_train[chosen])
+        history.append({"labels": n, "strategy": strategy,
+                        "accuracy": model.score(X_test, y_test)})
+        if strategy == "random":
+            labeled["random"] = list(order[:n + 10])
+        else:
+            pool = np.setdiff1d(np.arange(len(y_train)), chosen)
+            uncertainty = entropy(model.predict_proba(X_train[pool]), axis=1)
+            labeled["uncertainty"] = chosen + list(pool[np.argsort(uncertainty)[-10:]])
+history = pd.DataFrame(history)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for strategy, group in history.groupby("strategy"):
+    ax.plot(group["labels"], group["accuracy"], label=strategy)
+ax.legend()
+plt.show()
+```
+
+###
+
+The two lines cross near 200 labels. Before that, uncertainty sampling is still finding digits it has not seen, and after it, its choice of hard images pays off.
+
+### Exercise 9
+
+Finish the plot. Show accuracy as a percentage, mark the number of labels at which uncertainty sampling first includes all 10 digits, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: active-learning-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show accuracy as a percentage, mark the number of labels at which uncertainty sampling first includes all 10 digits, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: active-learning-9-answer
+#| echo: true
+#| fig-alt: "Finished line chart of accuracy on 450 test images against the number of labeled training images, from 10 to 400, for random and uncertainty sampling, with a dashed line at 100 labels where uncertainty sampling first has all 10 digits. Random sampling leads early, the lines cross near 200 labels, and uncertainty sampling ends higher, near 97% against 95%, as the subtitle says."
+from matplotlib.ticker import PercentFormatter
+
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(
+    digits.data / 16, digits.target, test_size=0.25, random_state=0)
+order = np.random.default_rng(0).permutation(len(y_train))
+labeled = {"random": list(order[:10]), "uncertainty": list(order[:10])}
+history = []
+for n in range(10, 410, 10):
+    for strategy, chosen in labeled.items():
+        model = LogisticRegression().fit(X_train[chosen], y_train[chosen])
+        history.append({"labels": n, "strategy": strategy,
+                        "accuracy": model.score(X_test, y_test),
+                        "digits_seen": len(model.classes_)})
+        if strategy == "random":
+            labeled["random"] = list(order[:n + 10])
+        else:
+            pool = np.setdiff1d(np.arange(len(y_train)), chosen)
+            uncertainty = entropy(model.predict_proba(X_train[pool]), axis=1)
+            labeled["uncertainty"] = chosen + list(pool[np.argsort(uncertainty)[-10:]])
+history = pd.DataFrame(history)
+uncertain = history[history["strategy"] == "uncertainty"]
+all_digits = uncertain.loc[uncertain["digits_seen"] == 10, "labels"].min()
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for strategy, name in [("random", "Random sampling"), ("uncertainty", "Uncertainty sampling")]:
+    group = history[history["strategy"] == strategy]
+    ax.plot(group["labels"], group["accuracy"], label=name)
+ax.axvline(all_digits, color="gray", linestyle="--")
+ax.text(all_digits + 5, 0.4, f"Uncertainty sampling has\nall 10 digits at {all_digits} labels",
+        fontsize=9, color="#444444")
+ax.yaxis.set_major_formatter(PercentFormatter(1))
+fig.suptitle("Test Accuracy by Number of Labeled Digits", fontweight="bold")
+ax.set_title("Uncertainty sampling lags random picks until about 200 labels, then pulls ahead", fontsize=10, color="#444444")
+ax.set_xlabel("Labeled training images")
+ax.set_ylabel("Accuracy on 450 test images")
+ax.legend(frameon=False, loc="lower right")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: UCI handwritten digits, as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+A common fix for the slow start is to begin with a few labels of every class, or to mix some random picks into each round. The chapter's more careful criteria, such as BALD, also avoid images that are hard to label no matter what.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: active-learning-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows test accuracy as labels are added 10 at a time, from 10 to 400, chosen either at random or by uncertainty sampling. Random sampling leads until about 200 labels, partly because uncertainty sampling takes 100 labels to see all 10 digits, and after that uncertainty sampling is ahead, ending near 97% against 95%.
+
+###
+
+People can learn to predict from very few labeled examples. This is called few-shot learning.
+
+## Summary
+
+This tutorial covered [Chapter 19: Learning with Fewer Labeled Examples](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=657) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **scikit-learn** and **pandas** to classify handwritten digits from a few dozen labels, first by borrowing strength from the unlabeled images and then by choosing which images to label, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [semi-supervised learning](https://scikit-learn.org/stable/modules/semi_supervised.html), and Burr Settles's survey [*Active Learning Literature Survey*](https://burrsettles.com/pub/settles.activelearning.pdf), the review the chapter points to.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `fewer-labels` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your fewer-labels repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/fewer-labels/blob/main/work.qmd
+```
+
+###
+
+The term weakly supervised learning refers to scenarios where we do not have an exact label associated with every feature vector in the training set. The partial labels of the first section, 30 known and 1,317 unknown, are the simplest such case.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/fewer-labels/work.html
+```
+
+###
+
+It is increasingly common to use unsupervised pre-training, because unlabeled data is often easy to acquire, e.g., unlabeled images or text documents from the web. Models pre-trained this way, then fine-tuned on a few labels, combine the two ideas of this tutorial at a much larger scale.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "fewer-labels")
+```

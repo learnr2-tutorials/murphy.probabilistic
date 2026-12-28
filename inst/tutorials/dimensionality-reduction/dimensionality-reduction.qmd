@@ -1,0 +1,945 @@
+---
+title: "Dimensionality Reduction"
+subtitle: "Principal components of handwritten digits, and how Isomap and t-SNE unroll a Swiss roll and separate the digits where PCA cannot."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 20
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import spearmanr
+from sklearn.datasets import load_digits, make_swiss_roll
+from sklearn.decomposition import PCA, KernelPCA
+from sklearn.manifold import TSNE, Isomap
+from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.preprocessing import StandardScaler
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 20: Dimensionality Reduction](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=687) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[scikit-learn](https://scikit-learn.org/stable/)** and **[pandas](https://pandas.pydata.org/docs/)** to find the principal components of handwritten digits, then to unroll a Swiss roll and map the digits with Isomap and t-SNE, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `dimensionality-reduction`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Dimensionality Reduction"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named dimensionality-reduction. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Dimensionality Reduction\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+The simplest and most widely used form of dimensionality reduction is principal components analysis or PCA. Like clustering, it is a kind of unsupervised learning, which looks only at the inputs and never at the labels.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface, and the Spearman correlation of **SciPy**, along with the **scikit-learn** tools for the digits and Swiss roll data, PCA, kernel PCA, Isomap, t-SNE, splitting data, cross-validation, nearest neighbors, and standardizing. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface, and the Spearman correlation of SciPy, along with the scikit-learn tools for the digits and Swiss roll data, PCA, kernel PCA, Isomap, t-SNE, splitting data, cross-validation, nearest neighbors, and standardizing. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import spearmanr
+from sklearn.datasets import load_digits, make_swiss_roll
+from sklearn.decomposition import PCA, KernelPCA
+from sklearn.manifold import TSNE, Isomap
+from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.preprocessing import StandardScaler
+```
+
+###
+
+Both datasets come with **scikit-learn**, the digits as a bundled file and the Swiss roll as a seeded simulation, so this tutorial downloads nothing. They are the two running examples of the chapter's section on manifold learning, and the digits also stand in for the larger MNIST images of its PCA examples.
+
+## Principal components analysis
+
+This section measures how much of the variation in the 64 pixels of the digits a few principal components capture, and draws all 1,797 digits on the first two.
+
+### Exercise 1
+
+Add a chunk that loads the digits bundled with **scikit-learn** and prints the shape of its table of pixels. Then show the variance of each of the 64 pixels as an 8 by 8 table, rounded to whole numbers. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that loads the digits bundled with scikit-learn and prints the shape of its table of pixels. Then show the variance of each of the 64 pixels as an 8 by 8 table, rounded to whole numbers. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-1-answer
+#| echo: true
+digits = load_digits()
+print(digits.data.shape)
+pd.DataFrame(digits.data.var(axis=0).reshape(8, 8)).round().astype(int)
+```
+
+###
+
+The pixels in the left column and at the right edge barely vary, and 3 of them are 0 in every one of the 1,797 images. Each image is a point in a 64-dimensional space, but the digits fill only a small part of it.
+
+### Exercise 2
+
+Change the code to fit PCA with all 64 components. Show the share of the variance explained by each of the first 10 components, and the running total. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit PCA with all 64 components. Show the share of the variance explained by each of the first 10 components, and the running total. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-2-answer
+#| echo: true
+digits = load_digits()
+pca = PCA().fit(digits.data)
+explained = pd.DataFrame({
+    "share": pca.explained_variance_ratio_,
+    "running_total": pca.explained_variance_ratio_.cumsum(),
+}, index=range(1, 65)).rename_axis("component")
+explained.head(10).round(3)
+```
+
+###
+
+The first component explains 0.149 of the variance and the first two together 0.285, so a flat map of the digits keeps less than a third of their variation. PCA's components are the directions in which the data vary most, each at right angles to the ones before.
+
+### Exercise 3
+
+Change the code to show how many components it takes to explain 50%, 80%, 90%, 95%, and 99% of the variance. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-3
+#| echo: false
+learnr2::question(
+  "Change the code to show how many components it takes to explain 50%, 80%, 90%, 95%, and 99% of the variance. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-3-answer
+#| echo: true
+digits = load_digits()
+running_total = PCA().fit(digits.data).explained_variance_ratio_.cumsum()
+pd.Series({f"{share:.0%}": np.searchsorted(running_total, share) + 1
+           for share in [0.5, 0.8, 0.9, 0.95, 0.99]}, name="components")
+```
+
+###
+
+Five components explain half the variance, 21 explain 90%, and 41 explain 99%, so the last 23 add almost nothing. Neighboring pixels tend to be inked together, so a handful of directions captures most of what changes from one image to the next.
+
+### Exercise 4
+
+Change the code to standardize every pixel to mean 0 and variance 1 before PCA, and show the same counts of components next to the counts without standardizing. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-4
+#| echo: false
+learnr2::question(
+  "Change the code to standardize every pixel to mean 0 and variance 1 before PCA, and show the same counts of components next to the counts without standardizing. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-4-answer
+#| echo: true
+digits = load_digits()
+inputs = {"raw": digits.data, "standardized": StandardScaler().fit_transform(digits.data)}
+pd.DataFrame({
+    name: {f"{share:.0%}": np.searchsorted(PCA().fit(X).explained_variance_ratio_.cumsum(), share) + 1
+           for share in [0.5, 0.8, 0.9, 0.95, 0.99]}
+    for name, X in inputs.items()
+}).rename_axis("variance explained")
+```
+
+###
+
+The reason is that otherwise PCA can be “misled” by directions in which the variance is high merely because of the measurement scale. Here every pixel is on the same 0 to 16 scale, and standardizing blows up the nearly blank edge pixels, so 90% of the variance now takes 31 components instead of 21.
+
+### Exercise 5
+
+Go back to the raw pixels. Fit PCA with 10 components, rebuild the first image from them, and show the rebuilt image as an 8 by 8 table rounded to whole numbers. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-5
+#| echo: false
+learnr2::question(
+  "Go back to the raw pixels. Fit PCA with 10 components, rebuild the first image from them, and show the rebuilt image as an 8 by 8 table rounded to whole numbers. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-5-answer
+#| echo: true
+digits = load_digits()
+pca = PCA(n_components=10).fit(digits.data)
+rebuilt = pca.inverse_transform(pca.transform(digits.data[:1]))
+pd.DataFrame(rebuilt.reshape(8, 8)).round().astype(int)
+```
+
+###
+
+Ten numbers per image are enough to bring back the ring of the 0, with values close to the original 13s and 15s. A few rebuilt pixels are negative, down to -2, which no count of ink can be, because PCA knows nothing about the range of the data.
+
+### Exercise 6
+
+Hold out a quarter of the images as a test set, with seed 0. Fit PCA on the rest with 1, 2, 5, 10, 20, 30, 40, and 64 components, and show the mean squared reconstruction error on both sets. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-6
+#| echo: false
+learnr2::question(
+  "Hold out a quarter of the images as a test set, with seed 0. Fit PCA on the rest with 1, 2, 5, 10, 20, 30, 40, and 64 components, and show the mean squared reconstruction error on both sets. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-6-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test = train_test_split(digits.data, test_size=0.25, random_state=0)
+rows = []
+for n in [1, 2, 5, 10, 20, 30, 40, 64]:
+    pca = PCA(n_components=n).fit(X_train)
+    rows.append({
+        "components": n,
+        "train_error": np.mean((X_train - pca.inverse_transform(pca.transform(X_train))) ** 2),
+        "test_error": np.mean((X_test - pca.inverse_transform(pca.transform(X_test))) ** 2),
+    })
+pd.DataFrame(rows).round(2)
+```
+
+###
+
+The test error falls with every added component, from 16.17 with 1 to 0 with all 64, so there is no U-shaped curve to pick the number of components. The problem is that PCA is not a proper generative model of the data: If you give it more latent dimensions, it will be able to approximate the test data more accurately.
+
+### Exercise 7
+
+Go back to all 1,797 images. Project them onto the first two principal components, and show the average position of each digit on the two components. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-7
+#| echo: false
+learnr2::question(
+  "Go back to all 1,797 images. Project them onto the first two principal components, and show the average position of each digit on the two components. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-7-answer
+#| echo: true
+digits = load_digits()
+scores = pd.DataFrame(PCA(n_components=2).fit_transform(digits.data), columns=["pc1", "pc2"])
+scores.groupby(digits.target).mean().rename_axis("digit").round(1)
+```
+
+###
+
+The 4s sit farthest out on the first component, at 22.3, and the 0s farthest down on the second, at -21.1, while 5s and 8s sit near the middle of both. In general, it can be hard to interpret the latent dimensions to which the data is projected.
+
+### Exercise 8
+
+Change the code to plot every image on the first two components, as a scatter plot with one color for each digit. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: principal-components-analysis-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot every image on the first two components, as a scatter plot with one color for each digit. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-8-answer
+#| echo: true
+#| fig-alt: "Scatter plot of 1,797 digit images on their first two principal components, colored by digit with a color bar from 0 to 9. Some digits form clusters at the edges of the map while most overlap in the middle."
+digits = load_digits()
+scores = PCA(n_components=2).fit_transform(digits.data)
+fig, ax = plt.subplots(figsize=(7, 5))
+points = ax.scatter(scores[:, 0], scores[:, 1], c=digits.target, cmap="tab10", s=8)
+fig.colorbar(points)
+plt.show()
+```
+
+###
+
+The 0s, 3s, 4s, and 6s sit near the edges of the map, while the other digits crowd into the middle. A color bar makes the reader match ten shades by eye, so the finished plot writes each digit on the map instead.
+
+### Exercise 9
+
+Finish the plot. Write each digit at its average position instead of a color bar, and add a title, a subtitle stating the main finding, axis labels with each component's share of the variance, a source caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: principal-components-analysis-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Write each digit at its average position instead of a color bar, and add a title, a subtitle stating the main finding, axis labels with each component's share of the variance, a source caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: principal-components-analysis-9-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of 1,797 handwritten digit images on their first two principal components, which explain 15% and 14% of the variance, colored by digit with each digit written at its average position. The 0s form a cluster at the bottom, the 4s at the right, the 6s at the lower right, and the 3s at the left, while 2s, 5s, 7s, 8s, and 9s overlap near the middle."
+digits = load_digits()
+pca = PCA(n_components=2).fit(digits.data)
+scores = pd.DataFrame(pca.transform(digits.data), columns=["pc1", "pc2"])
+share = pca.explained_variance_ratio_
+fig, ax = plt.subplots(figsize=(7.2, 5.2))
+ax.scatter(scores["pc1"], scores["pc2"], c=digits.target, cmap="tab10", s=8, alpha=0.6)
+for digit, center in scores.groupby(digits.target).mean().iterrows():
+    ax.text(center["pc1"], center["pc2"], str(digit), fontsize=16, fontweight="bold",
+            ha="center", va="center")
+fig.suptitle("1,797 Handwritten Digits on Their First Two Principal Components",
+             fontweight="bold")
+ax.set_title("Two components keep 0s, 4s, and 6s apart, but 2s, 5s, 8s, and 9s overlap in the middle", fontsize=10, color="#444444")
+ax.set_xlabel(f"First component ({share[0]:.0%} of the variance)")
+ax.set_ylabel(f"Second component ({share[1]:.0%} of the variance)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: UCI handwritten digits, as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Two numbers per image keep the 0s, 4s, and 6s apart, even though they hold only 28.5% of the variance. The 2s, 5s, 8s, and 9s in the middle differ along directions that the first two components leave out.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: principal-components-analysis-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows all 1,797 digit images placed by their first two principal components, which together explain about 28% of the variance. The 0s sit at the bottom, the 4s at the right, the 6s at the lower right, and the 3s at the left. Most of the other digits overlap near the middle.
+
+###
+
+PCA is a simple method for computing a linear low-dimensional representation of data. Factor analysis, which the chapter builds from it, adds noise of its own to each pixel and so becomes a probabilistic model of the data.
+
+### Exercise 11
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add PCA of digits
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: principal-components-analysis-11
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add PCA of digits\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+dimensionality-reduction $ git log --oneline -3
+4b8e2d6 Add PCA of digits
+91f3c0a Initial setup with work.qmd and .gitignore
+```
+
+###
+
+An *autoencoder* replaces the two linear maps of PCA, into the components and back, with neural networks. We can think of the hidden units in the middle as a low-dimensional bottleneck between the input and its reconstruction.
+
+## Manifold learning
+
+This section unrolls a simulated Swiss roll, where the right answer is known, and then compares three maps of the digits.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd` that makes a Swiss roll of 1,000 points with seed 0. Print the shape of the points, and the range of each coordinate and of the position of each point along the roll. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: manifold-learning-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that makes a Swiss roll of 1,000 points with seed 0. Print the shape of the points, and the range of each coordinate and of the position of each point along the roll. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-1-answer
+#| echo: true
+points, position = make_swiss_roll(n_samples=1000, random_state=0)
+print(points.shape)
+pd.DataFrame(points, columns=["x", "y", "z"]).assign(position=position).agg(["min", "max"]).round(2)
+```
+
+###
+
+Each point has 3 coordinates, but it lies on a sheet that has been rolled up, so 2 numbers, its position along the roll and its height `y`, say exactly where it is. Roughly speaking, a manifold is a topological space which is locally Euclidean.
+
+### Exercise 2
+
+In your own words, what is a manifold?
+
+```{r}
+#| label: manifold-learning-2
+#| echo: false
+learnr2::question(
+  "In your own words, what is a manifold?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A manifold is a shape that looks flat when you zoom in close to any point, even though it may curve or roll up as a whole. The Swiss roll is a flat sheet rolled up in three dimensions, so near each point it looks like a piece of a plane.
+
+###
+
+One of the simplest examples is the surface of the earth, which is a curved 2d surface embedded in a 3d space. At each local point on the surface, the earth seems flat.
+
+### Exercise 3
+
+Change the code to project the roll onto its first two principal components. Show the Spearman correlation between each component and the position along the roll, ignoring its sign. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: manifold-learning-3
+#| echo: false
+learnr2::question(
+  "Change the code to project the roll onto its first two principal components. Show the Spearman correlation between each component and the position along the roll, ignoring its sign. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-3-answer
+#| echo: true
+points, position = make_swiss_roll(n_samples=1000, random_state=0)
+flat = PCA(n_components=2).fit_transform(points)
+pd.Series([abs(spearmanr(position, flat[:, k]).statistic) for k in range(2)],
+          index=["first", "second"], name="correlation").round(3)
+```
+
+###
+
+PCA gives the same map as classical multidimensional scaling, or MDS, on straight-line distances, and neither component follows the roll, with correlations of 0.198 and 0.073. If the high-dimensional data lies on or near a curved manifold, such as the Swiss roll example, then MDS might consider two points to be close even if their distance along the manifold is large.
+
+### Exercise 4
+
+Replace PCA with kernel PCA using a radial basis function kernel and its default settings, and show the same two correlations. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: manifold-learning-4
+#| echo: false
+learnr2::question(
+  "Replace PCA with kernel PCA using a radial basis function kernel and its default settings, and show the same two correlations. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-4-answer
+#| echo: true
+points, position = make_swiss_roll(n_samples=1000, random_state=0)
+flat = KernelPCA(n_components=2, kernel="rbf").fit_transform(points)
+pd.Series([abs(spearmanr(position, flat[:, k]).statistic) for k in range(2)],
+          index=["first", "second"], name="correlation").round(3)
+```
+
+###
+
+Kernel PCA with a radial basis function kernel does a little better, with correlations of 0.353 and 0.176. In this case, the results are arguably not very useful.
+
+### Exercise 5
+
+Replace kernel PCA with Isomap, using the 10 nearest neighbors of each point, and show the same two correlations. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: manifold-learning-5
+#| echo: false
+learnr2::question(
+  "Replace kernel PCA with Isomap, using the 10 nearest neighbors of each point, and show the same two correlations. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-5-answer
+#| echo: true
+points, position = make_swiss_roll(n_samples=1000, random_state=0)
+flat = Isomap(n_neighbors=10).fit_transform(points)
+pd.Series([abs(spearmanr(position, flat[:, k]).statistic) for k in range(2)],
+          index=["first", "second"], name="correlation").round(3)
+```
+
+###
+
+Isomap measures distances along a graph that links each point to its 10 nearest neighbors, and its first coordinate now puts the points in exactly their order along the roll. Its second coordinate, uncorrelated with the position at 0.012, tracks the height of the sheet instead.
+
+### Exercise 6
+
+Make the roll again with noise of standard deviation 1 added to every coordinate, still with seed 0, and fit the same Isomap. Show the same two correlations. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: manifold-learning-6
+#| echo: false
+learnr2::question(
+  "Make the roll again with noise of standard deviation 1 added to every coordinate, still with seed 0, and fit the same Isomap. Show the same two correlations. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-6-answer
+#| echo: true
+points, position = make_swiss_roll(n_samples=1000, noise=1, random_state=0)
+flat = Isomap(n_neighbors=10).fit_transform(points)
+pd.Series([abs(spearmanr(position, flat[:, k]).statistic) for k in range(2)],
+          index=["first", "second"], name="correlation").round(3)
+```
+
+###
+
+With noise, some neighbors sit on the next turn of the roll, and these short circuits drop the correlation to 0.187. Choosing a very small neighborhood does not solve this problem, since this can fragment the manifold into a large number of disconnected regions.
+
+### Exercise 7
+
+Back to the digits. Map all 1,797 images to two dimensions with PCA, Isomap on 10 neighbors, and t-SNE with seed 0. Show the 5-fold cross-validated accuracy of nearest neighbors predicting the digit from each map's two coordinates. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: manifold-learning-7
+#| echo: false
+learnr2::question(
+  "Back to the digits. Map all 1,797 images to two dimensions with PCA, Isomap on 10 neighbors, and t-SNE with seed 0. Show the 5-fold cross-validated accuracy of nearest neighbors predicting the digit from each map's two coordinates. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-7-answer
+#| echo: true
+digits = load_digits()
+maps = {
+    "PCA": PCA(n_components=2).fit_transform(digits.data),
+    "Isomap": Isomap(n_neighbors=10).fit_transform(digits.data),
+    "t-SNE": TSNE(random_state=0).fit_transform(digits.data),
+}
+pd.Series({name: cross_val_score(KNeighborsClassifier(), coords, digits.target, cv=5).mean()
+           for name, coords in maps.items()}, name="accuracy").round(3)
+```
+
+###
+
+Classifying digits from just the two t-SNE coordinates gets 0.976 of them right, against 0.702 for Isomap and 0.603 for PCA. None of the three maps saw the labels, so the accuracy measures how well each one keeps images of the same digit together.
+
+### Exercise 8
+
+Change the code to draw the three maps side by side, one panel each, with the points colored by digit. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: manifold-learning-8
+#| echo: false
+learnr2::question(
+  "Change the code to draw the three maps side by side, one panel each, with the points colored by digit. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-8-answer
+#| echo: true
+#| fig-alt: "Three scatter plots side by side of the 1,797 digit images, mapped to two dimensions by PCA, Isomap, and t-SNE and colored by digit. PCA shows overlapping clouds, Isomap pulls a few digits apart, and t-SNE shows compact, separate clusters."
+digits = load_digits()
+maps = {
+    "PCA": PCA(n_components=2).fit_transform(digits.data),
+    "Isomap": Isomap(n_neighbors=10).fit_transform(digits.data),
+    "t-SNE": TSNE(random_state=0).fit_transform(digits.data),
+}
+fig, axes = plt.subplots(1, 3, figsize=(12, 4.2))
+for ax, (name, coords) in zip(axes, maps.items()):
+    ax.scatter(coords[:, 0], coords[:, 1], c=digits.target, cmap="tab10", s=5)
+    ax.set_title(name)
+plt.show()
+```
+
+###
+
+t-SNE breaks the digits into tight, separate clusters, while PCA and Isomap leave several digits piled on one another. The axis values mean nothing on their own and differ from panel to panel, so the finished plot hides them.
+
+### Exercise 9
+
+Finish the plot. Write each digit at its average position in every panel, put each map's accuracy in its panel title, hide the ticks, and add a title, a subtitle stating the main finding, a source caption, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: manifold-learning-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Write each digit at its average position in every panel, put each map's accuracy in its panel title, hide the ticks, and add a title, a subtitle stating the main finding, a source caption, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: manifold-learning-9-answer
+#| echo: true
+#| fig-alt: "Three finished scatter plots side by side of 1,797 handwritten digit images mapped to two dimensions, colored by digit with each digit written at its average position. The panel titles give nearest-neighbor accuracies of 60% for PCA, 70% for Isomap, and 98% for t-SNE. On the PCA map most digits overlap, Isomap separates the 4s, 0s, and 6s, and t-SNE puts nearly every digit in its own compact cluster, with the 1s split into two."
+digits = load_digits()
+maps = {
+    "PCA": PCA(n_components=2).fit_transform(digits.data),
+    "Isomap": Isomap(n_neighbors=10).fit_transform(digits.data),
+    "t-SNE": TSNE(random_state=0).fit_transform(digits.data),
+}
+fig, axes = plt.subplots(1, 3, figsize=(12, 4.6))
+for ax, (name, coords) in zip(axes, maps.items()):
+    accuracy = cross_val_score(KNeighborsClassifier(), coords, digits.target, cv=5).mean()
+    ax.scatter(coords[:, 0], coords[:, 1], c=digits.target, cmap="tab10", s=5, alpha=0.6)
+    centers = pd.DataFrame(coords).groupby(digits.target).mean()
+    for digit, (x, y) in centers.iterrows():
+        ax.text(x, y, str(digit), fontsize=14, fontweight="bold", ha="center", va="center")
+    ax.set_title(f"{name}: nearest-neighbor accuracy {accuracy:.0%}")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.spines[["top", "right"]].set_visible(False)
+fig.suptitle("Three Two-Dimensional Maps of 1,797 Handwritten Digits", fontweight="bold")
+fig.text(0.5, 0.915, "t-SNE gives nearly every digit its own cluster, where PCA and Isomap leave most of them overlapping", ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: UCI handwritten digits, as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.92])
+plt.show()
+```
+
+###
+
+This means that points in embedding space act like stars and galaxies, forming many well-separated clusters (galaxies) each of which has many stars tightly packed inside. The 1s on the t-SNE map form two galaxies, a large one and a smaller one to its right, which hints at two styles of writing a 1.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: manifold-learning-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows three flat maps of the same 1,797 digit images, colored by digit. On the PCA map most digits overlap, and a nearest-neighbor classifier on its two coordinates gets 60% right. Isomap pulls the 4s, 0s, and 6s away, for 70%. t-SNE places nearly every digit in its own tight cluster, for 98%.
+
+###
+
+Unfortunately, the results of t-SNE can be quite sensitive to the perplexity parameter, so it is wise to run the algorithm with many different values. The distances between the clusters on a t-SNE map mean little, so the map shows which images belong together, not how far apart the groups are.
+
+## Summary
+
+This tutorial covered [Chapter 20: Dimensionality Reduction](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=687) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **scikit-learn** and **pandas** to find the principal components of handwritten digits, then to unroll a Swiss roll and map the digits with Isomap and t-SNE, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [decomposing signals in components](https://scikit-learn.org/stable/modules/decomposition.html) and on [manifold learning](https://scikit-learn.org/stable/modules/manifold.html), and Wattenberg, Viégas, and Johnson's [*How to Use t-SNE Effectively*](https://distill.pub/2016/misread-tsne/), which the chapter cites for its perplexity figure.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `dimensionality-reduction` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your dimensionality-reduction repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/dimensionality-reduction/blob/main/work.qmd
+```
+
+###
+
+*UMAP* is a newer method in the same family as t-SNE, available in the **[umap-learn](https://umap-learn.readthedocs.io/)** package. At a high level, this is similar to tSNE, but it tends to preserve global structure better, and it is much faster.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/dimensionality-reduction/work.html
+```
+
+###
+
+The chapter ends with *word embeddings*, which map each word to a short vector of numbers so that words used in similar ways sit close together. We will assume that two words are semantically similar if they occur in similar contexts.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "dimensionality-reduction")
+```

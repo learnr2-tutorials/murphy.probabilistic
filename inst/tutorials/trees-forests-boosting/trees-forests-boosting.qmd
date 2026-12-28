@@ -1,0 +1,1168 @@
+---
+title: "Trees, Forests, Bagging, and Boosting"
+subtitle: "How a decision tree splits Iris flowers and how one flower can change it, then bagging, random forests, and boosting on email spam."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 18
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.ensemble import BaggingClassifier, HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.inspection import permutation_importance
+from sklearn.tree import DecisionTreeClassifier, export_text
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 18: Trees, Forests, Bagging, and Boosting](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=633) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[scikit-learn](https://scikit-learn.org/stable/)** to grow decision trees on Iris flowers and watch one flower change a tree, then to compare bagging, random forests, and boosting on email spam, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `trees-forests-boosting`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Trees, Forests, Bagging, and Boosting"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named trees-forests-boosting. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Trees, Forests, Bagging, and Boosting\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A decision tree splits the space of its inputs into rectangles, one per leaf, and makes the same prediction everywhere inside each one. The Introduction tutorial fit one such tree to the Iris flowers, and this tutorial looks at how it is grown and how much it can change.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, along with the **scikit-learn** tools for decision trees, bagging, random forests, gradient boosting, and permutation importance. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, along with the scikit-learn tools for decision trees, bagging, random forests, gradient boosting, and permutation importance. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.ensemble import BaggingClassifier, HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.inspection import permutation_importance
+from sklearn.tree import DecisionTreeClassifier, export_text
+```
+
+###
+
+All the ensembles in this tutorial come from the `ensemble` module of **scikit-learn**. The gradient boosting libraries most used in practice, **[XGBoost](https://xgboost.readthedocs.io/)**, **[LightGBM](https://lightgbm.readthedocs.io/)**, and **[CatBoost](https://catboost.ai/)**, follow the same fit and predict interface.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `trees-forests-boosting` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the trees-forests-boosting repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+trees-forests-boosting $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's first example is the Iris data of its Chapter 1, and its main example is a collection of emails labeled spam or not. The emails come with the same split into training and test sets that the chapter's notebook uses.
+
+## Classification and regression trees
+
+This section grows decision trees on the petals of the 150 Iris flowers and removes one flower to see how much a tree depends on it.
+
+### Exercise 1
+
+Download `iris.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/trees-forests-boosting/data/iris.csv` and save it as `data/iris.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-1
+#| echo: false
+learnr2::question(
+  "Download iris.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/trees-forests-boosting/data/iris.csv and save it as data/iris.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+trees-forests-boosting $ ls data
+iris.csv
+```
+
+###
+
+`iris.csv` is the same file as in the Introduction tutorial: the lengths and widths, in centimeters, of the sepals and petals of 150 flowers. Edgar Anderson measured them, and Ronald Fisher published them in 1936.
+
+### Exercise 2
+
+Add a chunk that reads `data/iris.csv`, prints its size, and counts the flowers of each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/iris.csv, prints its size, and counts the flowers of each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-2-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+print(iris.shape)
+iris["species"].value_counts()
+```
+
+###
+
+The 150 flowers split evenly, 50 per species. A tree starts with all of them in one node, its *root*, and the first question is how mixed that node is.
+
+### Exercise 3
+
+Change the code to show each species' share of the 150 flowers, and the Gini index of the whole set: one minus the sum of the squared shares. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-3
+#| echo: false
+learnr2::question(
+  "Change the code to show each species' share of the 150 flowers, and the Gini index of the whole set: one minus the sum of the squared shares. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-3-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+share = iris["species"].value_counts(normalize=True)
+print("Gini index:", round(1 - (share ** 2).sum(), 3))
+share.round(3)
+```
+
+###
+
+The *Gini index* of a node is the chance that a flower drawn from it gets the wrong label when its label is drawn at random from the node's own shares, here 0.667. This is the expected error rate.
+
+### Exercise 4
+
+Fit a decision tree of depth 2, with seed 42, that predicts species from petal length and petal width. Print the tree's rules as text. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-4
+#| echo: false
+learnr2::question(
+  "Fit a decision tree of depth 2, with seed 42, that predicts species from petal length and petal width. Print the tree's rules as text. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-4-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=2, random_state=42).fit(X, iris["species"])
+print(export_text(tree, feature_names=list(X.columns)))
+```
+
+###
+
+The tree consists of a set of nested decision rules. These are the two cutoffs of the Introduction tutorial, a petal length of 2.45 cm and a petal width of 1.75 cm.
+
+### Exercise 5
+
+Change the code to show, for every node of the tree, the number of flowers that reach it and its Gini index. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-5
+#| echo: false
+learnr2::question(
+  "Change the code to show, for every node of the tree, the number of flowers that reach it and its Gini index. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-5-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=2, random_state=42).fit(X, iris["species"])
+pd.DataFrame({
+    "flowers": tree.tree_.n_node_samples,
+    "gini": tree.tree_.impurity,
+}).rename_axis("node").round(3)
+```
+
+###
+
+The standard practice is to use a greedy procedure, in which we iteratively grow the tree one node at a time. The first split takes the Gini index from 0.667 at the root to 0 for the 50 Setosa flowers in node 1 and 0.5 for the other 100 in node 2.
+
+### Exercise 6
+
+Change the code to show the share of each species among the flowers in each of the tree's three leaves. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-6
+#| echo: false
+learnr2::question(
+  "Change the code to show the share of each species among the flowers in each of the tree's three leaves. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-6-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=2, random_state=42).fit(X, iris["species"])
+pd.crosstab(tree.apply(X), iris["species"], rownames=["leaf"], normalize="index").round(3)
+```
+
+###
+
+For classification problems, the leaves contain a distribution over the class labels, rather than just the mean response. A flower that lands in leaf 3 is Versicolor with probability 0.907 and Virginica with probability 0.093.
+
+### Exercise 7
+
+Fit a second tree on the same two features, with seed 42 and no limit on its depth. Show its depth, its number of leaves, and the share of the 150 flowers it gets wrong. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-7
+#| echo: false
+learnr2::question(
+  "Fit a second tree on the same two features, with seed 42 and no limit on its depth. Show its depth, its number of leaves, and the share of the 150 flowers it gets wrong. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-7-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+full = DecisionTreeClassifier(random_state=42).fit(X, iris["species"])
+print("Depth:", full.get_depth())
+print("Leaves:", full.get_n_leaves())
+print("Training error:", round((full.predict(X) != iris["species"]).mean(), 3))
+```
+
+###
+
+If we let the tree become deep enough, it can achieve 0 error on the training set (assuming no label noise), by partioning the input space into sufficiently small regions where the output is constant. This tree is 5 levels deep with 8 leaves, and it still gets 1 of the 150 flowers wrong.
+
+### Exercise 8
+
+Change the code to show the flower that the full tree gets wrong, and then every flower with exactly the same petal length and petal width as that one. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-8
+#| echo: false
+learnr2::question(
+  "Change the code to show the flower that the full tree gets wrong, and then every flower with exactly the same petal length and petal width as that one. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-8-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+full = DecisionTreeClassifier(random_state=42).fit(X, iris["species"])
+wrong = iris[full.predict(X) != iris["species"]]
+print(wrong)
+iris[(iris["petal_length"] == wrong["petal_length"].iloc[0])
+     & (iris["petal_width"] == wrong["petal_width"].iloc[0])]
+```
+
+###
+
+Rows 70, 126, and 138 all have petals 4.8 cm long and 1.8 cm wide, but row 70 is Versicolor and the other two are Virginica. No split on petals can separate them, which is the kind of overlap the chapter's caveat about label noise allows for.
+
+### Exercise 9
+
+Fit a tree of depth 3, with seed 42, on petal length and petal width. Print its rules with the number of flowers of each species in every leaf. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-9
+#| echo: false
+learnr2::question(
+  "Fit a tree of depth 3, with seed 42, on petal length and petal width. Print its rules with the number of flowers of each species in every leaf. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-9-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=3, random_state=42).fit(X, iris["species"])
+print(export_text(tree, feature_names=list(X.columns), show_weights=True))
+```
+
+###
+
+The weights list the Setosa, Versicolor, and Virginica flowers in each leaf. The last split, at a petal length of 4.85 cm, sends Virginica down both sides, because all it does is move the three flowers at 4.8 cm and 1.8 cm into a small leaf of their own, with 1 Versicolor and 2 Virginica.
+
+### Exercise 10
+
+Drop the flower in row 126, one of the two Virginica flowers at 4.8 cm and 1.8 cm, and fit the depth-3 tree again. Print its rules, and a table of the old tree's predictions for all 150 flowers against the new tree's. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-10
+#| echo: false
+learnr2::question(
+  "Drop the flower in row 126, one of the two Virginica flowers at 4.8 cm and 1.8 cm, and fit the depth-3 tree again. Print its rules, and a table of the old tree's predictions for all 150 flowers against the new tree's. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-10-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=3, random_state=42).fit(X, iris["species"])
+smaller = iris.drop(index=126)
+tree_minus = DecisionTreeClassifier(max_depth=3, random_state=42).fit(
+    smaller[X.columns], smaller["species"])
+print(export_text(tree_minus, feature_names=list(X.columns), show_weights=True))
+pd.crosstab(tree.predict(X), tree_minus.predict(X),
+            rownames=["all 150"], colnames=["without row 126"])
+```
+
+###
+
+Without row 126 the small leaf holds 1 Versicolor and 1 Virginica flower, the tie goes to Versicolor, and 3 flowers change from Virginica to Versicolor. A related problem is that trees are unstable: small changes to the input data can have large effects on the structure of the tree, due to the hierarchical nature of the tree-growing process, causing errors at the top to affect the rest of the tree.
+
+### Exercise 11
+
+Change the code to plot the regions of the two depth-3 trees side by side, one panel per tree, with the flowers drawn on top in one color per species. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classification-and-regression-trees-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot the regions of the two depth-3 trees side by side, one panel per tree, with the flowers drawn on top in one color per species. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-11-answer
+#| echo: true
+#| fig-alt: "Two panels of petal width against petal length for 150 Iris flowers, colored by species, over the shaded regions of a depth-3 tree. The two panels match except for a rectangle at the upper left of the Versicolor and Virginica area, which is shaded as Virginica in the first panel and as Versicolor in the second."
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+smaller = iris.drop(index=126)
+trees = {
+    "All 150 flowers": DecisionTreeClassifier(max_depth=3, random_state=42).fit(
+        X, iris["species"]),
+    "Without row 126": DecisionTreeClassifier(max_depth=3, random_state=42).fit(
+        smaller[X.columns], smaller["species"]),
+}
+xx, yy = np.meshgrid(np.linspace(0.8, 7.2, 400), np.linspace(0, 2.7, 400))
+grid = pd.DataFrame({"petal_length": xx.ravel(), "petal_width": yy.ravel()})
+species = ["setosa", "versicolor", "virginica"]
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.5), sharey=True)
+for ax, (name, model) in zip(axes, trees.items()):
+    regions = pd.Categorical(model.predict(grid), categories=species).codes
+    ax.contourf(xx, yy, regions.reshape(xx.shape), levels=[-0.5, 0.5, 1.5, 2.5],
+                colors=["C0", "C1", "C2"], alpha=0.2)
+    for name_s, group in iris.groupby("species"):
+        ax.scatter(group["petal_length"], group["petal_width"], label=name_s, s=15)
+    ax.set_title(name)
+axes[0].legend()
+plt.show()
+```
+
+###
+
+The only difference is the rectangle with petals longer than 2.45 cm but no longer than 4.85 cm and wider than 1.75 cm. It holds just the three flowers at 4.8 cm and 1.8 cm, yet it covers a large stretch of the plot.
+
+### Exercise 12
+
+Finish the plot. Mark the dropped flower in the second panel, title-case the species in the legend, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classification-and-regression-trees-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the dropped flower in the second panel, title-case the species in the legend, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-and-regression-trees-12-answer
+#| echo: true
+#| fig-alt: "Finished two-panel plot of petal width against petal length for 150 Iris flowers, colored by species, over the shaded regions of a depth-3 tree fit to all 150 flowers and to 149 flowers without row 126, which is marked with a black cross. A rectangle from 2.45 to 4.85 cm in length and above 1.75 cm in width is Virginica in the first panel and Versicolor in the second, as the subtitle says."
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+smaller = iris.drop(index=126)
+trees = {
+    "All 150 flowers": DecisionTreeClassifier(max_depth=3, random_state=42).fit(
+        X, iris["species"]),
+    "Without row 126": DecisionTreeClassifier(max_depth=3, random_state=42).fit(
+        smaller[X.columns], smaller["species"]),
+}
+xx, yy = np.meshgrid(np.linspace(0.8, 7.2, 400), np.linspace(0, 2.7, 400))
+grid = pd.DataFrame({"petal_length": xx.ravel(), "petal_width": yy.ravel()})
+species = ["setosa", "versicolor", "virginica"]
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.8), sharey=True)
+for ax, (name, model) in zip(axes, trees.items()):
+    regions = pd.Categorical(model.predict(grid), categories=species).codes
+    ax.contourf(xx, yy, regions.reshape(xx.shape), levels=[-0.5, 0.5, 1.5, 2.5],
+                colors=["C0", "C1", "C2"], alpha=0.2)
+    for name_s, group in iris.groupby("species"):
+        ax.scatter(group["petal_length"], group["petal_width"], label=name_s.title(), s=15)
+    ax.set_title(name)
+    ax.set_xlabel("Petal length (cm)")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+axes[1].scatter(iris.loc[126, "petal_length"], iris.loc[126, "petal_width"],
+                marker="x", s=80, color="black", label="Dropped flower")
+axes[0].set_ylabel("Petal width (cm)")
+axes[1].legend(frameon=False, loc="upper left")
+fig.suptitle("Regions of a Depth-3 Tree on Iris Petals", fontweight="bold")
+fig.text(0.5, 0.915, "Dropping one of 150 flowers turns a Virginica region into Versicolor",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: Fisher's Iris data (1936), as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.92])
+plt.show()
+```
+
+###
+
+Each boundary runs parallel to an axis, so a single region can only grow or shrink as a rectangle. Bagging, random forests, and boosting all start from this instability and turn it to their advantage by combining many trees.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: classification-and-regression-trees-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows petal width against petal length for the Iris flowers, colored by species, over the regions of two depth-3 trees, one fit to all 150 flowers and one fit without a single Virginica flower. The two panels agree everywhere except one rectangle, which switches from Virginica to Versicolor when that one flower is dropped.
+
+###
+
+Decision trees have real strengths alongside their instability. They are insensitive to monotone transformations of the inputs (because the split points are based on ranking the data points), so there is no need to standardize the data.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Iris tree sensitivity
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: classification-and-regression-trees-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add Iris tree sensitivity\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+trees-forests-boosting $ git log --oneline -3
+5e1d7a2 Add Iris tree sensitivity
+a93c0f4 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+However, tree models also have some disadvantages. The primary one is that they do not predict very accurately compared to other kinds of model.
+
+## Ensembles of trees
+
+This section fits one tree, then bagging, a random forest, and gradient boosting to the chapter's spam emails, and asks which words the best model relies on.
+
+### Exercise 1
+
+Download `spam.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/trees-forests-boosting/data/spam.csv` and save it as `data/spam.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-1
+#| echo: false
+learnr2::question(
+  "Download spam.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/trees-forests-boosting/data/spam.csv and save it as data/spam.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+trees-forests-boosting $ ls data
+iris.csv  spam.csv
+```
+
+###
+
+`spam.csv` is the UCI Spambase data, with the chapter's short names for its 57 features and a `set` column for the training and test split of *The Elements of Statistical Learning*. This dataset contains 4601 email messages, each of which is classified as spam (1) or non-spam (0).
+
+### Exercise 2
+
+Start a new chunk at the bottom of `work.qmd` that reads `data/spam.csv`, prints its size, and counts the spam and non-spam emails in the training and test sets. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that reads data/spam.csv, prints its size, and counts the spam and non-spam emails in the training and test sets. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-2-answer
+#| echo: true
+spam = pd.read_csv("data/spam.csv")
+print(spam.shape)
+pd.crosstab(spam["set"], spam["spam"], margins=True)
+```
+
+###
+
+Of the 4,601 emails, 1,813 are spam, and 1,536 are held out as the test set. Most of the 57 features give the percentage of an email's words that are one word, such as `remove` or `george`, and `ch!` and `ch$` give the percentage of its characters that are `!` and `$`.
+
+### Exercise 3
+
+Change the code to show, for spam and for non-spam, the share of emails that contain at least one of each of these: the words george, 650, hp, remove, and free, and the characters ! and \$. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-3
+#| echo: false
+learnr2::question(
+  "Change the code to show, for spam and for non-spam, the share of emails that contain at least one of each of these: the words george, 650, hp, remove, and free, and the characters ! and $. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-3-answer
+#| echo: true
+spam = pd.read_csv("data/spam.csv")
+words = ["george", "650", "hp", "remove", "free", "ch!", "ch$"]
+(spam[words] > 0).groupby(spam["spam"]).mean().round(3)
+```
+
+###
+
+The word george appears in 27.7% of the non-spam emails and in 0.4% of the spam. The data was open sourced by George Forman from Hewlett-Packard (HP) Labs.
+
+### Exercise 4
+
+Fit a decision tree with seed 0 and no depth limit to the training emails. Show its depth, its number of leaves, and its error rate on the training emails and on the test emails. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-4
+#| echo: false
+learnr2::question(
+  "Fit a decision tree with seed 0 and no depth limit to the training emails. Show its depth, its number of leaves, and its error rate on the training emails and on the test emails. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-4-answer
+#| echo: true
+spam = pd.read_csv("data/spam.csv")
+train = spam[spam["set"] == "train"]
+test = spam[spam["set"] == "test"]
+features = spam.columns.drop(["spam", "set"])
+tree = DecisionTreeClassifier(random_state=0).fit(train[features], train["spam"])
+print("Depth:", tree.get_depth(), " Leaves:", tree.get_n_leaves())
+print("Training error:", round(1 - tree.score(train[features], train["spam"]), 4))
+print("Test error:", round(1 - tree.score(test[features], test["spam"]), 4))
+```
+
+###
+
+The tree grows 23 levels deep with 207 leaves, gets all but 1 of the 3,065 training emails right, and has a test error of 0.0905. A simple way to reduce variance is to average multiple models.
+
+### Exercise 5
+
+Replace the tree with bagging: 100 trees with seed 0, each fit to a bootstrap sample of the training emails. Show its test error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-5
+#| echo: false
+learnr2::question(
+  "Replace the tree with bagging: 100 trees with seed 0, each fit to a bootstrap sample of the training emails. Show its test error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-5-answer
+#| echo: true
+spam = pd.read_csv("data/spam.csv")
+train = spam[spam["set"] == "train"]
+test = spam[spam["set"] == "test"]
+features = spam.columns.drop(["spam", "set"])
+bagging = BaggingClassifier(n_estimators=100, random_state=0).fit(train[features], train["spam"])
+print("Test error:", round(1 - bagging.score(test[features], test["spam"]), 4))
+```
+
+###
+
+*Bagging*, short for bootstrap aggregating, fits each tree to a sample of the training emails drawn with replacement and lets the trees vote. The vote of 100 trees cuts the test error from 0.0905 to 0.0501.
+
+### Exercise 6
+
+In your own words, what is bagging?
+
+```{r}
+#| label: ensembles-of-trees-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is bagging?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Bagging fits many trees, each to a bootstrap sample of the training data drawn with replacement, and combines their predictions by a vote or an average. Each tree on its own is unstable, but their average changes much less from one sample to another.
+
+###
+
+Bagging relies on the assumption that re-running the same learning algorithm on different subsets of the data will result in sufficiently diverse base models. A *random forest* makes its trees more diverse still, by letting each split choose only among a random subset of the features.
+
+### Exercise 7
+
+Replace bagging with a random forest of 100 trees, with seed 0. Show its test error and its out-of-bag error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-7
+#| echo: false
+learnr2::question(
+  "Replace bagging with a random forest of 100 trees, with seed 0. Show its test error and its out-of-bag error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-7-answer
+#| echo: true
+spam = pd.read_csv("data/spam.csv")
+train = spam[spam["set"] == "train"]
+test = spam[spam["set"] == "test"]
+features = spam.columns.drop(["spam", "set"])
+forest = RandomForestClassifier(oob_score=True, random_state=0).fit(train[features], train["spam"])
+print("Test error:", round(1 - forest.score(test[features], test["spam"]), 4))
+print("Out-of-bag error:", round(1 - forest.oob_score_, 4))
+```
+
+###
+
+The 37% of the training instances that are not used by a given base model are called out-of-bag instances (oob). The forest's out-of-bag error, 0.0486, comes close to its test error, 0.0482, without using a single test email.
+
+### Exercise 8
+
+Replace the forest with gradient boosting, using the histogram-based booster and its default of 100 rounds. Show its test error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-8
+#| echo: false
+learnr2::question(
+  "Replace the forest with gradient boosting, using the histogram-based booster and its default of 100 rounds. Show its test error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-8-answer
+#| echo: true
+spam = pd.read_csv("data/spam.csv")
+train = spam[spam["set"] == "train"]
+test = spam[spam["set"] == "test"]
+features = spam.columns.drop(["spam", "set"])
+boosting = HistGradientBoostingClassifier().fit(train[features], train["spam"])
+print("Test error:", round(1 - boosting.score(test[features], test["spam"]), 4))
+```
+
+###
+
+*Boosting* fits its trees one after another, each to the errors that the trees before it left. We see how each new weak learner that is added to the ensemble corrects the errors made by earlier versions of the model.
+
+### Exercise 9
+
+Change the code to make a table of the test error of bagging, the random forest, and boosting after 1, 10, 50, and 100 trees, with seed 0 for bagging and the forest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: ensembles-of-trees-9
+#| echo: false
+learnr2::question(
+  "Change the code to make a table of the test error of bagging, the random forest, and boosting after 1, 10, 50, and 100 trees, with seed 0 for bagging and the forest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-9-answer
+#| echo: true
+spam = pd.read_csv("data/spam.csv")
+train = spam[spam["set"] == "train"]
+test = spam[spam["set"] == "test"]
+features = spam.columns.drop(["spam", "set"])
+boosting = HistGradientBoostingClassifier().fit(train[features], train["spam"])
+boosting_errors = [np.mean(pred != test["spam"]) for pred in boosting.staged_predict(test[features])]
+bagging = BaggingClassifier(warm_start=True, random_state=0)
+forest = RandomForestClassifier(warm_start=True, random_state=0)
+rows = []
+for n in [1, 10, 50, 100]:
+    bagging.set_params(n_estimators=n).fit(train[features], train["spam"])
+    forest.set_params(n_estimators=n).fit(train[features], train["spam"])
+    rows.append({
+        "trees": n,
+        "bagging": 1 - bagging.score(test[features], test["spam"]),
+        "random_forest": 1 - forest.score(test[features], test["spam"]),
+        "boosting": boosting_errors[n - 1],
+    })
+pd.DataFrame(rows).round(4)
+```
+
+###
+
+Note that boosting reduces the bias of the strong learner, by fitting trees that depend on each other, whereas bagging and RF reduce the variance by fitting independent trees. After 1 round, boosting calls every test email non-spam, so its error of 0.3874 is the spam share of the test set, but after 100 rounds its 0.0436 is the lowest in the table.
+
+### Exercise 10
+
+Trees are popular because they are interpretable. Unfortunately, ensembles of trees (whether in the form of bagging, random forests, or boosting) lose that property.
+
+Back to the boosted model alone. Shuffle each feature of the test emails in turn, 3 times with seed 0, and plot the average fall in test accuracy for the 10 features whose shuffling hurts most. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: ensembles-of-trees-10
+#| echo: false
+learnr2::question(
+  "Trees are popular because they are interpretable. Unfortunately, ensembles of trees (whether in the form of bagging, random forests, or boosting) lose that property. Back to the boosted model alone. Shuffle each feature of the test emails in turn, 3 times with seed 0, and plot the average fall in test accuracy for the 10 features whose shuffling hurts most. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-10-answer
+#| echo: true
+#| fig-alt: "Horizontal bar chart of the average fall in a boosted spam filter's test accuracy when each of its 10 most important features is shuffled. The bar for george is by far the longest, at about 0.05, followed by hp at about 0.026, and every other bar is below 0.02."
+spam = pd.read_csv("data/spam.csv")
+train = spam[spam["set"] == "train"]
+test = spam[spam["set"] == "test"]
+features = spam.columns.drop(["spam", "set"])
+boosting = HistGradientBoostingClassifier().fit(train[features], train["spam"])
+shuffled = permutation_importance(boosting, test[features], test["spam"],
+                                  n_repeats=3, random_state=0)
+importance = pd.Series(shuffled.importances_mean, index=features).nlargest(10)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.barh(importance.index, importance)
+plt.show()
+```
+
+###
+
+Shuffling the word george lowers the test accuracy by 0.049, more than the model's whole test error of 0.0436. This kind of score is called *permutation importance*: how much worse a fitted model does when one feature's values are shuffled among the examples.
+
+### Exercise 11
+
+Finish the plot. Scale the importances so the largest is 100, put the most important feature at the top, and add a title, a subtitle stating the main finding, an axis label, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: ensembles-of-trees-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Scale the importances so the largest is 100, put the most important feature at the top, and add a title, a subtitle stating the main finding, an axis label, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: ensembles-of-trees-11-answer
+#| echo: true
+#| fig-alt: "Finished horizontal bar chart of the relative importance, scaled so the largest is 100, of the 10 features whose shuffling most lowers a boosted spam filter's test accuracy. George is at the top at 100, hp is next at about 54, and remove, edu, ch!, CAPTOT, ch$, CAPAVE, CAPMAX, and free follow, as the subtitle says that the recipient's first name matters almost twice as much as any other feature."
+spam = pd.read_csv("data/spam.csv")
+train = spam[spam["set"] == "train"]
+test = spam[spam["set"] == "test"]
+features = spam.columns.drop(["spam", "set"])
+boosting = HistGradientBoostingClassifier().fit(train[features], train["spam"])
+shuffled = permutation_importance(boosting, test[features], test["spam"],
+                                  n_repeats=3, random_state=0)
+importance = pd.Series(shuffled.importances_mean, index=features).nlargest(10)
+importance = (100 * importance / importance.max()).sort_values()
+fig, ax = plt.subplots(figsize=(7.2, 5))
+ax.barh(importance.index, importance)
+fig.suptitle("Feature Importance in a Boosted Spam Filter", fontweight="bold")
+ax.set_title("The recipient's first name, george, matters almost twice as much as any other feature", fontsize=10, color="#444444")
+ax.set_xlabel("Relative importance (largest = 100)")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, axis="x", alpha=0.3)
+fig.text(0.01, 0.01, "Source: UCI Spambase (Hewlett-Packard Labs, 1999), test emails of the ESL split",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+After computing these scores, we can normalize them so the largest value is 100%. The chapter's own measure adds up how much each feature's splits lower the cost, and its figure for this data also puts george and hp at the top.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: ensembles-of-trees-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the relative importance of the 10 features a boosted spam filter relies on most, measured by how much its test accuracy falls when each one is shuffled. The word george comes first, almost twice as important as hp, followed by remove, edu, and the characters ! and \$.
+
+###
+
+The data's documentation says that the non-spam emails "came from filed work and personal e-mails, and hence the word 'george' and the area code '650' are indicators of non-spam." A filter trained on them is personal to one inbox, and the documentation says a general filter would need "a very wide collection of non-spam."
+
+## Summary
+
+This tutorial covered [Chapter 18: Trees, Forests, Bagging, and Boosting](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=633) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **scikit-learn** to grow decision trees on Iris flowers and watch one flower change a tree, then to compare bagging, random forests, and boosting on email spam, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [ensembles](https://scikit-learn.org/stable/modules/ensemble.html) and its page on [permutation feature importance](https://scikit-learn.org/stable/modules/permutation_importance.html), and Chapters 10, 15, and 16 of [*The Elements of Statistical Learning*](https://hastie.su.domains/ElemStatLearn/), which work the same spam data.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `trees-forests-boosting` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your trees-forests-boosting repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/trees-forests-boosting/blob/main/work.qmd
+```
+
+###
+
+*Stacking* is a third way to combine models, which learns a weight for each base model's predictions. Note that the combination weights used by stacking need to be trained on a separate dataset, otherwise they would put all their mass on the best performing base model.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/trees-forests-boosting/work.html
+```
+
+###
+
+Combining models in an ensemble differs from Bayesian model averaging, which the book covers in its Chapter 4. Model averaging puts weights on models that sum to one and, with enough data, settle on a single model, while the weights of an ensemble need not do either.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "trees-forests-boosting")
+```
