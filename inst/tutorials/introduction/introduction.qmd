@@ -1,0 +1,1071 @@
+---
+title: "Introduction"
+subtitle: "Classifying Iris flowers with a decision tree, and watching polynomial regression overfit."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 1
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
+from sklearn.preprocessing import MinMaxScaler, PolynomialFeatures
+from sklearn.tree import DecisionTreeClassifier, export_text
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 1: Introduction](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=31) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[scikit-learn](https://scikit-learn.org/stable/)** to classify Iris flowers with a decision tree and to watch polynomial regression overfit, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `introduction`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Introduction"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named introduction. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Introduction\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+In this book, we will cover the most common types of ML, but from a probabilistic perspective. Every model in it describes its predictions as probability distributions rather than single answers.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, along with the **scikit-learn** tools for decision trees, linear regression, polynomial features, and rescaling. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, along with the scikit-learn tools for decision trees, linear regression, polynomial features, and rescaling. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
+from sklearn.preprocessing import MinMaxScaler, PolynomialFeatures
+from sklearn.tree import DecisionTreeClassifier, export_text
+```
+
+###
+
+**scikit-learn** fits every model in this chapter through one shared interface: make the model, fit it to data, then predict. The book's own figure code also uses **[JAX](https://docs.jax.dev/)** and **[PyTorch](https://pytorch.org/docs/stable/)**, the two main libraries for the neural networks of its later chapters.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `introduction` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the introduction repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+introduction $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's figures come from notebooks in the book's companion repository, [pyprobml](https://github.com/probml/pyprobml). Both datasets in this tutorial come from the same sources those notebooks use.
+
+## Classifying Iris flowers
+
+This section classifies Iris flowers by the size of their petals, first with one rule and then with a small decision tree.
+
+### Exercise 1
+
+Download `iris.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/introduction/data/iris.csv` and save it as `data/iris.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-1
+#| echo: false
+learnr2::question(
+  "Download iris.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/introduction/data/iris.csv and save it as data/iris.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+introduction $ ls data
+iris.csv
+```
+
+###
+
+`iris.csv` holds the measurements, in centimeters, of 150 Iris flowers that Edgar Anderson collected and Ronald Fisher published in 1936. This copy is the one that ships with **scikit-learn**, with the columns renamed.
+
+### Exercise 2
+
+Add a chunk that reads `data/iris.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/iris.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-2-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+print(iris.shape)
+iris.head()
+```
+
+###
+
+The table has 150 rows, one per flower, and 5 columns, four measurements and the species. A table with one row per example and one column per feature is called a *design matrix*.
+
+### Exercise 3
+
+Change the code to count the flowers of each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-3
+#| echo: false
+learnr2::question(
+  "Change the code to count the flowers of each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-3-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["species"].value_counts()
+```
+
+###
+
+The Iris dataset is a collection of 150 labeled examples of Iris flowers, 50 of each type, described by these 4 features. With 50 of each, a classifier that always guessed the same species would be right only a third of the time.
+
+### Exercise 4
+
+Change the code to show the average of each measurement for each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the average of each measurement for each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-4-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris.groupby("species").mean().round(2)
+```
+
+###
+
+Before tackling a problem with ML, it is usually a good idea to perform exploratory data analysis, to see if there are any obvious patterns (which might give hints on what method to choose), or any obvious problems with the data (e.g., label noise or outliers). Here Setosa petals average 1.46 cm long, against 4.26 cm for Versicolor and 5.55 cm for Virginica.
+
+### Exercise 5
+
+Classify every flower with one rule: Setosa if its petal is shorter than 2.45 cm, and Versicolor or Virginica otherwise. Show a table of the rule's prediction against the true species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-5
+#| echo: false
+learnr2::question(
+  "Classify every flower with one rule: Setosa if its petal is shorter than 2.45 cm, and Versicolor or Virginica otherwise. Show a table of the rule's prediction against the true species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-5-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+rule = np.where(iris["petal_length"] < 2.45, "setosa", "versicolor or virginica")
+pd.crosstab(iris["species"], rule, colnames=["prediction"])
+```
+
+###
+
+We see that this rule perfectly classifies the Setosa examples, but not the Virginica and Versicolor ones. All 50 Setosa flowers have petals shorter than 2.45 cm, and none of the other 100 do.
+
+### Exercise 6
+
+Fit a decision tree of depth 2, with seed 42, that predicts species from petal length and petal width alone. Print the tree's rules as text. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-6
+#| echo: false
+learnr2::question(
+  "Fit a decision tree of depth 2, with seed 42, that predicts species from petal length and petal width alone. Print the tree's rules as text. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-6-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=2, random_state=42).fit(X, iris["species"])
+print(export_text(tree, feature_names=list(X.columns)))
+```
+
+###
+
+To improve performance, we can recursively partition the space, by splitting regions in which the classifier makes errors. The tree keeps the 2.45 cm cutoff on petal length and adds a second one, a petal width of 1.75 cm, to separate Versicolor from Virginica.
+
+### Exercise 7
+
+Add the tree's prediction for each flower to the data. Show a table of predicted against true species, and the share of flowers the tree gets wrong. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-7
+#| echo: false
+learnr2::question(
+  "Add the tree's prediction for each flower to the data. Show a table of predicted against true species, and the share of flowers the tree gets wrong. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-7-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=2, random_state=42).fit(X, iris["species"])
+iris = iris.assign(predicted=tree.predict(X))
+print("Misclassification rate:", (iris["predicted"] != iris["species"]).mean())
+pd.crosstab(iris["species"], iris["predicted"])
+```
+
+###
+
+The tree gets 144 of the 150 flowers right, a *misclassification rate* of 4%. All 6 mistakes confuse Versicolor with Virginica, and 5 of them call a Virginica flower Versicolor.
+
+### Exercise 8
+
+Furthermore, suppose that Setosa and Versicolor are tasty, but Virginica is poisonous.
+
+Give each of the tree's mistakes a loss: 10 for calling a Virginica flower anything else, and 1 for any other mistake. Show the tree's average loss over all 150 flowers. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-8
+#| echo: false
+learnr2::question(
+  "Furthermore, suppose that Setosa and Versicolor are tasty, but Virginica is poisonous. Give each of the tree's mistakes a loss: 10 for calling a Virginica flower anything else, and 1 for any other mistake. Show the tree's average loss over all 150 flowers. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-8-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+tree = DecisionTreeClassifier(max_depth=2, random_state=42).fit(X, iris["species"])
+iris = iris.assign(predicted=tree.predict(X))
+species = ["setosa", "versicolor", "virginica"]
+loss = pd.DataFrame([[0, 1, 1], [1, 0, 1], [10, 10, 0]], index=species, columns=species)
+losses = [loss.loc[true, pred] for true, pred in zip(iris["species"], iris["predicted"])]
+print("Average loss:", np.mean(losses))
+loss
+```
+
+###
+
+The average loss on the training data is called the *empirical risk*, and here it is 0.34, because the 5 poisonous flowers the tree calls Versicolor cost 10 each. The misclassification rate is the empirical risk when every mistake costs 1, and that assumption fails here.
+
+### Exercise 9
+
+Change the code to make a scatter plot of petal width against petal length, with one color for each species. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classifying-iris-flowers-9
+#| echo: false
+learnr2::question(
+  "Change the code to make a scatter plot of petal width against petal length, with one color for each species. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-9-answer
+#| echo: true
+#| fig-alt: "Scatter plot of petal width against petal length for 150 Iris flowers, colored by species. Setosa forms a separate cluster of short, narrow petals at the lower left, while Versicolor and Virginica sit higher and to the right and touch where they meet."
+iris = pd.read_csv("data/iris.csv")
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for name, group in iris.groupby("species"):
+    ax.scatter(group["petal_length"], group["petal_width"], label=name)
+ax.legend()
+plt.show()
+```
+
+###
+
+Setosa sits alone at the lower left, far from the other two species. Versicolor and Virginica touch where petals are about 5 cm long and 1.7 cm wide, which is where all 6 of the tree's mistakes fall.
+
+### Exercise 10
+
+Finish the plot. Add the tree's two cutoffs as dashed lines, a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classifying-iris-flowers-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add the tree's two cutoffs as dashed lines, a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classifying-iris-flowers-10-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of petal width against petal length for 150 Iris flowers, colored by species, with a dashed vertical line at a petal length of 2.45 cm and a dashed horizontal line at a petal width of 1.75 cm to its right. The lines split the flowers into Setosa, Versicolor, and Virginica regions, and the subtitle says that the two cutoffs misclassify only 6 of 150 flowers."
+iris = pd.read_csv("data/iris.csv")
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name, group in iris.groupby("species"):
+    ax.scatter(group["petal_length"], group["petal_width"], label=name.title(), alpha=0.7)
+ax.axvline(2.45, color="gray", linestyle="--")
+ax.plot([2.45, 7.2], [1.75, 1.75], color="gray", linestyle="--")
+fig.suptitle("Petal Width by Petal Length for 150 Iris Flowers", fontweight="bold")
+ax.set_title("Two cutoffs from a depth-2 tree misclassify only 6 of 150 flowers",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Petal length (cm)")
+ax.set_ylabel("Petal width (cm)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Fisher's Iris data (1936), as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+If we predict the flower is Virginica with high probability, then we should not eat the flower. The flowers near the 1.75 cm line are the ones where a forager most needs a probability, not just a label.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: classifying-iris-flowers-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows petal width against petal length for 150 Iris flowers, one color per species. Two dashed cutoffs, a length of 2.45 cm and a width of 1.75 cm, split the flowers into three regions, and only 6 flowers fall on the wrong side.
+
+###
+
+Each boundary is a straight line parallel to an axis, because each split in a decision tree tests one feature against one threshold.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Iris decision tree
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: classifying-iris-flowers-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add Iris decision tree\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+introduction $ git log --oneline -3
+3f9c2a1 Add Iris decision tree
+8b41d07 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The book returns to decision trees in its Chapter 18, where many trees are combined into random forests and boosted ensembles.
+
+## Polynomial regression and overfitting
+
+This section fits polynomials of rising degree to the chapter's 21 training points and checks each one against new data.
+
+### Exercise 1
+
+Download `poly_regression.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/introduction/data/poly_regression.csv` and save it as `data/poly_regression.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-1
+#| echo: false
+learnr2::question(
+  "Download poly_regression.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/introduction/data/poly_regression.csv and save it as data/poly_regression.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+introduction $ ls data
+iris.csv  poly_regression.csv
+```
+
+###
+
+`poly_regression.csv` holds the chapter's own regression data, made with the book's code for its polynomial regression figures. Every point lies on a parabola plus Gaussian noise with a variance of 4.
+
+### Exercise 2
+
+Start a new chunk at the bottom of `work.qmd` that reads `data/poly_regression.csv`, counts the rows in each set, and prints the first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that reads data/poly_regression.csv, counts the rows in each set, and prints the first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-2-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+print(reg["set"].value_counts())
+reg.head()
+```
+
+###
+
+Regression is very similar to classification. The 21 training inputs are the whole numbers from 0 to 20, and the 200 test inputs fill the same range in steps of 0.1.
+
+### Exercise 3
+
+Change the code to fit a straight line to the training points. Show its slope, its intercept, and its mean squared error on the training points. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit a straight line to the training points. Show its slope, its intercept, and its mean squared error on the training points. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-3-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+line = LinearRegression().fit(train[["x"]], train["y"])
+pd.DataFrame({
+    "slope": [line.coef_[0]],
+    "intercept": [line.intercept_],
+    "train_mse": [np.mean((line.predict(train[["x"]]) - train["y"]) ** 2)],
+}).round(2)
+```
+
+###
+
+The line rises 0.54 for each unit of `x`, and its *mean squared error*, the average squared gap between a point and the line, is 13.8. Squaring each gap makes a large miss count far more than a small one.
+
+### Exercise 4
+
+Add the line's mean squared error on the test points to that table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-4
+#| echo: false
+learnr2::question(
+  "Add the line's mean squared error on the test points to that table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-4-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+line = LinearRegression().fit(train[["x"]], train["y"])
+pd.DataFrame({
+    "slope": [line.coef_[0]],
+    "intercept": [line.intercept_],
+    "train_mse": [np.mean((line.predict(train[["x"]]) - train["y"]) ** 2)],
+    "test_mse": [np.mean((line.predict(test[["x"]]) - test["y"]) ** 2)],
+}).round(2)
+```
+
+###
+
+However, our true goal is to minimize the expected loss on future data that we have not yet seen. The line's error rises from 13.8 on the points it was fit to, to 16.45 on the test points it never saw.
+
+### Exercise 5
+
+Rescale `x` to run from -1 to 1 over the training points. Then fit polynomials of every degree from 1 to 20 to the training points, and show each one's training and test mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-5
+#| echo: false
+learnr2::question(
+  "Rescale x to run from -1 to 1 over the training points. Then fit polynomials of every degree from 1 to 20 to the training points, and show each one's training and test mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-5-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+rows = []
+for degree in range(1, 21):
+    poly = PolynomialFeatures(degree, include_bias=False)
+    X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+    X_test = poly.transform(scaler.transform(test[["x"]]))
+    model = LinearRegression().fit(X_train, train["y"])
+    rows.append({
+        "degree": degree,
+        "train_mse": np.mean((model.predict(X_train) - train["y"]) ** 2),
+        "test_mse": np.mean((model.predict(X_test) - test["y"]) ** 2),
+    })
+mse = pd.DataFrame(rows).round(2)
+mse
+```
+
+###
+
+A model that perfectly fits the training data, but which is too complex, is said to suffer from overfitting. Training error falls from 13.80 at degree 1 to 0.43 at degree 20, while test error climbs to 458.84.
+
+### Exercise 6
+
+Change the code to print the degree with the lowest test error, and show only the rows for degrees 1, 2, 14, and 20. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-6
+#| echo: false
+learnr2::question(
+  "Change the code to print the degree with the lowest test error, and show only the rows for degrees 1, 2, 14, and 20. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-6-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+rows = []
+for degree in range(1, 21):
+    poly = PolynomialFeatures(degree, include_bias=False)
+    X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+    X_test = poly.transform(scaler.transform(test[["x"]]))
+    model = LinearRegression().fit(X_train, train["y"])
+    rows.append({
+        "degree": degree,
+        "train_mse": np.mean((model.predict(X_train) - train["y"]) ** 2),
+        "test_mse": np.mean((model.predict(X_test) - test["y"]) ** 2),
+    })
+mse = pd.DataFrame(rows).round(2)
+print("Lowest test error at degree", mse.loc[mse["test_mse"].idxmin(), "degree"])
+mse[mse["degree"].isin([1, 2, 14, 20])]
+```
+
+###
+
+If we use the training set to evaluate different models, we will always pick the most complex model, since that will have the most degrees of freedom, and hence will have minimum loss. Test error picks degree 2 instead, the same degree as the parabola that made the data.
+
+### Exercise 7
+
+In your own words, what is overfitting?
+
+```{r}
+#| label: polynomial-regression-and-overfitting-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is overfitting?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Overfitting is when a model is so flexible that it fits the training data, noise and all, very closely, but predicts new data badly. Here the degree 20 polynomial has the lowest training error and by far the highest test error.
+
+###
+
+With a suitably flexible model, we can drive the training loss to zero (assuming no label noise), by simply memorizing the correct output for each input. But what we care about is prediction accuracy on new data, which may not be part of the training set.
+
+### Exercise 8
+
+Change the code to plot the training points, with the fitted curves of degree 2 and degree 14 drawn across the test inputs. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training points, with the fitted curves of degree 2 and degree 14 drawn across the test inputs. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-8-answer
+#| echo: true
+#| fig-alt: "Scatter plot of 21 training points with two fitted curves. The degree 2 curve is a smooth parabola through the middle of the points, while the degree 14 curve passes close to each point and swings sharply between them, most of all at both ends."
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.scatter(train["x"], train["y"], color="black", label="training points")
+for degree in [2, 14]:
+    poly = PolynomialFeatures(degree, include_bias=False)
+    model = LinearRegression().fit(poly.fit_transform(scaler.transform(train[["x"]])), train["y"])
+    ax.plot(test["x"], model.predict(poly.transform(scaler.transform(test[["x"]]))),
+            label=f"degree {degree}")
+ax.legend()
+plt.show()
+```
+
+###
+
+The degree 14 curve runs close to every training point but swings between them. However, intuitively the resulting function will not be a good predictor for future inputs, since it is too “wiggly”.
+
+### Exercise 9
+
+Change the code to plot the training and test mean squared error against degree, from 1 to 20. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training and test mean squared error against degree, from 1 to 20. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-9-answer
+#| echo: true
+#| fig-alt: "Line chart of training and test mean squared error against polynomial degree from 1 to 20. Both lines lie near zero until the test error shoots up above 200 at degree 18 and to about 460 at degree 20."
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+rows = []
+for degree in range(1, 21):
+    poly = PolynomialFeatures(degree, include_bias=False)
+    X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+    X_test = poly.transform(scaler.transform(test[["x"]]))
+    model = LinearRegression().fit(X_train, train["y"])
+    rows.append({
+        "degree": degree,
+        "train_mse": np.mean((model.predict(X_train) - train["y"]) ** 2),
+        "test_mse": np.mean((model.predict(X_test) - test["y"]) ** 2),
+    })
+mse = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(mse["degree"], mse["train_mse"], marker="s", label="train")
+ax.plot(mse["degree"], mse["test_mse"], marker="x", label="test")
+ax.legend()
+plt.show()
+```
+
+###
+
+Test errors above 200 at degrees 18 to 20 squash every other point onto the floor of the plot. A logarithmic scale on the vertical axis gives the small errors room.
+
+### Exercise 10
+
+Finish the plot. Use a log scale for the error, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use a log scale for the error, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: polynomial-regression-and-overfitting-10-answer
+#| echo: true
+#| fig-alt: "Finished line chart of training and test mean squared error, on a log scale, against polynomial degree from 1 to 20. Training error falls steadily as the degree rises, while test error is lowest at degree 2 and climbs after it, as the subtitle says."
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+rows = []
+for degree in range(1, 21):
+    poly = PolynomialFeatures(degree, include_bias=False)
+    X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+    X_test = poly.transform(scaler.transform(test[["x"]]))
+    model = LinearRegression().fit(X_train, train["y"])
+    rows.append({
+        "degree": degree,
+        "train_mse": np.mean((model.predict(X_train) - train["y"]) ** 2),
+        "test_mse": np.mean((model.predict(X_test) - test["y"]) ** 2),
+    })
+mse = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(mse["degree"], mse["train_mse"], marker="s", label="Training points (21)")
+ax.plot(mse["degree"], mse["test_mse"], marker="x", label="Test points (200)")
+ax.set_yscale("log")
+ax.set_xticks(range(2, 21, 2))
+fig.suptitle("Mean Squared Error by Polynomial Degree", fontweight="bold")
+ax.set_title("Training error keeps falling, but test error is lowest at degree 2",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Polynomial degree")
+ax.set_ylabel("Mean squared error (log scale)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: the book's polynomial regression data (pyprobml, seed 0)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+On a log scale the test curve shows the classic shape: too simple at degree 1, about right at degree 2, and too flexible from there on. The gap between the two lines, the *generalization gap*, grows with the degree.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: polynomial-regression-and-overfitting-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the training and test mean squared error of polynomials of degree 1 to 20, on a log scale. Training error falls as the degree rises, but test error is lowest at degree 2 and then climbs, so the more flexible models predict new data worse.
+
+###
+
+No single model works best on every problem, which the book calls the *no free lunch theorem*. For this reason, it is important to have many models and algorithmic techniques in one’s toolbox to choose from.
+
+## Summary
+
+This tutorial covered [Chapter 1: Introduction](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=31) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **scikit-learn** to classify Iris flowers with a decision tree and to watch polynomial regression overfit, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [decision trees](https://scikit-learn.org/stable/modules/tree.html) and its example on [underfitting and overfitting](https://scikit-learn.org/stable/auto_examples/model_selection/plot_underfitting_overfitting.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `introduction` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your introduction repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/introduction/blob/main/work.qmd
+```
+
+###
+
+Both analyses on your page are *supervised learning*: each one learns a mapping from inputs to outputs from labeled examples. The Iris tree predicts a class, which is *classification*, and the polynomials predict a number, which is *regression*.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/introduction/work.html
+```
+
+###
+
+In *unsupervised learning*, the data has no outputs at all, and the task is to make sense of the inputs alone. Clustering the 150 Iris flowers without their species labels is the chapter's example.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "introduction")
+```

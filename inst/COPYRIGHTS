@@ -1,0 +1,42 @@
+murphy.probabilistic itself is released under the MIT license; see the LICENSE
+file. Copyright (c) 2026 murphy.probabilistic authors.
+
+The tutorials include material from third-party works, which remains under its
+own license.
+
+----------------------------------------------------------------------------
+Probabilistic Machine Learning: An Introduction
+  Kevin P. Murphy
+  MIT Press, 2022
+  https://probml.github.io/pml-book/book1.html
+  Draft PDF of 2025-04-18:
+  https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf
+  Text license: the book's page says "Draft pdf file, 2025-04-18.
+  CC-BY-NC-ND license." The PDF's copyright page says "© 2022 Massachusetts
+  Institute of Technology. This work is subject to a Creative Commons
+  CC-BY-NC-ND license. Subject to such license, all rights are reserved."
+  Neither names a version of the license.
+
+  Covered material:
+
+  Sentences copied into the tutorials' .qmd files
+    Sentences from the book, used as the tutorials' own prose without
+    quotation marks. Each is reproduced exactly as the book's PDF has it.
+    No sentence is adapted. No figure from the book is copied.
+
+----------------------------------------------------------------------------
+pyprobml (the book's figure code)
+  https://github.com/probml/pyprobml
+  License: MIT
+
+  Covered material:
+
+  inst/tutorials/introduction/data/poly_regression.csv
+    Generated with the book's own code for Figure 1.7
+    (make_1dregression_data in linreg_poly_vs_degree.py); see that
+    tutorial's data/README.txt.
+
+----------------------------------------------------------------------------
+Other datasets in inst/tutorials/*/data/
+  Each tutorial's data/README.txt documents the provenance and license of
+  every data file shipped there.

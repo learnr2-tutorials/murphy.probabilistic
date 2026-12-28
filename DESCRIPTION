@@ -1,0 +1,38 @@
+Package: murphy.probabilistic
+Title: Tutorials for Probabilistic Machine Learning: An Introduction
+Version: 0.0.0.9000
+Authors@R:
+    c(
+    person(given = "David",
+           family = "Kane",
+           role = c("aut", "cre", "cph"),
+           email = "dave.kane@gmail.com",
+           comment = c(ORCID = "0000-0002-6660-3934")))
+Description: Collection of tutorials, one per chapter, accompanying
+    'Probabilistic Machine Learning: An Introduction' by Kevin P. Murphy.
+    Students work through probability, statistics, linear models, neural
+    networks, nonparametric models, and unsupervised learning in Python,
+    using AI to build an analysis in their own Quarto document. Built with
+    the 'learnr2' package.
+Depends: R (>= 4.1.0)
+License: MIT + file LICENSE
+Copyright: See file inst/COPYRIGHTS for the sentences from 'Probabilistic
+    Machine Learning: An Introduction', which are under a CC BY-NC-ND
+    license and may not be used commercially or shared in altered form.
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/testthat/edition: 3
+BugReports: https://github.com/learnr2-tutorials/murphy.probabilistic/issues
+URL: https://learnr2-tutorials.github.io/murphy.probabilistic/, https://github.com/learnr2-tutorials/murphy.probabilistic
+Imports:
+    learnr2
+Suggests:
+    knitr,
+    quarto,
+    reticulate,
+    rmarkdown,
+    testthat
+SystemRequirements: Quarto command line tool
+    (https://github.com/quarto-dev/quarto-cli); Python (>= 3.10) with numpy,
+    pandas, matplotlib, scipy, scikit-learn, and jupyter.
+Config/roxygen2/version: 8.1.2

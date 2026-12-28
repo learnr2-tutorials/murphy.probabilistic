@@ -1,0 +1,1088 @@
+---
+title: "Probability: Univariate Models"
+subtitle: "Summary statistics and Anscombe's quartet, Bayes' rule for a medical test, and logistic regression on Iris flowers."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 2
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+dir.create("data", showWarnings = FALSE)
+file.copy(
+  system.file("tutorials", "introduction", "data", "iris.csv", package = "murphy.probabilistic"),
+  "data"
+)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.special import expit
+from sklearn.linear_model import LogisticRegression
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 2: Probability: Univariate Models](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=63) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** to summarize Anscombe's four datasets, **[NumPy](https://numpy.org/doc/stable/)** to apply Bayes' rule to a medical test and to simulate the Monty Hall game, and **[scikit-learn](https://scikit-learn.org/stable/)** and **[Matplotlib](https://matplotlib.org/stable/)** to fit and plot a logistic regression. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `probability-univariate`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Probability: Univariate Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named probability-univariate. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Probability: Univariate Models\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+There are actually two different interpretations of probability. The frequentist view treats a probability as a long-run frequency, and the Bayesian view, which the book adopts, treats it as a measure of uncertainty.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, the sigmoid function from **SciPy**, and logistic regression from **scikit-learn**. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, the sigmoid function from SciPy, and logistic regression from scikit-learn. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.special import expit
+from sklearn.linear_model import LogisticRegression
+```
+
+###
+
+**SciPy** calls the sigmoid function `expit()`, and its `stats` module holds every distribution in this chapter, from the Bernoulli to the Student and the gamma. **[statsmodels](https://www.statsmodels.org/)** is the usual alternative to **scikit-learn** when you want a logistic regression with standard errors.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `probability-univariate` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the probability-univariate repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-univariate $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+Fortunately, the basic rules of probability theory are the same, no matter which interpretation is adopted. The sum rule, the product rule, and Bayes' rule work the same way for a frequentist and for a Bayesian.
+
+## Summary statistics and Anscombe's quartet
+
+This section computes the usual summary statistics for four small datasets, and then plots them.
+
+### Exercise 1
+
+Download `anscombe.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/probability-univariate/data/anscombe.csv` and save it as `data/anscombe.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-1
+#| echo: false
+learnr2::question(
+  "Download anscombe.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/probability-univariate/data/anscombe.csv and save it as data/anscombe.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-univariate $ ls data
+anscombe.csv
+```
+
+###
+
+`anscombe.csv` holds the four small datasets that the statistician Francis Anscombe published in 1973, in "Graphs in Statistical Analysis." This copy comes from the `anscombe` data frame that ships with R, reshaped so that a column names the dataset.
+
+### Exercise 2
+
+Add a chunk that reads `data/anscombe.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/anscombe.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-2-answer
+#| echo: true
+anscombe = pd.read_csv("data/anscombe.csv")
+print(anscombe.shape)
+anscombe.head()
+```
+
+###
+
+Each of the 44 rows is one point, an `x` and a `y`, and `dataset` says which of the four datasets it belongs to. With the group in its own column, every summary below can be computed for all four datasets at once.
+
+### Exercise 3
+
+Change the code to count the points in each dataset. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-3
+#| echo: false
+learnr2::question(
+  "Change the code to count the points in each dataset. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-3-answer
+#| echo: true
+anscombe = pd.read_csv("data/anscombe.csv")
+anscombe["dataset"].value_counts()
+```
+
+###
+
+Each of the four datasets has 11 points. Treat each dataset as a sample from some unknown distribution of `(x, y)` pairs, which the summaries below try to describe.
+
+### Exercise 4
+
+Change the code to show the mean of `x` and the mean of `y` in each dataset. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the mean of x and the mean of y in each dataset. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-4-answer
+#| echo: true
+anscombe = pd.read_csv("data/anscombe.csv")
+anscombe.groupby("dataset").mean().round(3)
+```
+
+###
+
+All four datasets have the same mean `x`, 9, and nearly the same mean `y`, 7.5. The *mean*, or expected value, is the most familiar summary of a distribution, its center of mass.
+
+### Exercise 5
+
+Change the code to show the variance of `x` and the variance of `y` in each dataset. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-5
+#| echo: false
+learnr2::question(
+  "Change the code to show the variance of x and the variance of y in each dataset. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-5-answer
+#| echo: true
+anscombe = pd.read_csv("data/anscombe.csv")
+anscombe.groupby("dataset").var().round(3)
+```
+
+###
+
+The variances match too, 11 for `x` in every dataset and between 4.123 and 4.128 for `y`. The *variance* measures spread as the average squared distance from the mean, and its square root, the *standard deviation*, has the same units as the data.
+
+### Exercise 6
+
+Change the code to compute the same variances by dividing by the number of points, 11, instead of by one less than that. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-6
+#| echo: false
+learnr2::question(
+  "Change the code to compute the same variances by dividing by the number of points, 11, instead of by one less than that. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-6-answer
+#| echo: true
+anscombe = pd.read_csv("data/anscombe.csv")
+anscombe.groupby("dataset").var(ddof=0).round(3)
+```
+
+###
+
+Dividing by 11 gives 10 for `x` and about 3.75 for `y`, the maximum likelihood estimates that the book reports beside the unbiased 11 and 4.12. **pandas** divides by one less than the number of points by default and **NumPy** divides by the number of points, so check which one your AI used.
+
+### Exercise 7
+
+Change the code to show the correlation between `x` and `y` in each dataset. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-7
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation between x and y in each dataset. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-7-answer
+#| echo: true
+anscombe = pd.read_csv("data/anscombe.csv")
+anscombe.groupby("dataset")[["x", "y"]].corr().xs("x", level=1)["y"].round(3)
+```
+
+###
+
+The correlation is 0.816 in three datasets and 0.817 in the fourth. A correlation that strong usually suggests points lying close to a rising straight line.
+
+### Exercise 8
+
+Change the code to fit a least-squares line of `y` on `x` in each dataset, and show each line's intercept and slope. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-8
+#| echo: false
+learnr2::question(
+  "Change the code to fit a least-squares line of y on x in each dataset, and show each line's intercept and slope. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-8-answer
+#| echo: true
+anscombe = pd.read_csv("data/anscombe.csv")
+rows = []
+for name, group in anscombe.groupby("dataset"):
+    slope, intercept = np.polyfit(group["x"], group["y"], 1)
+    rows.append({"dataset": name, "intercept": intercept, "slope": slope})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+All four lines have an intercept of 3.0 and a slope of 0.5, to within 0.002. By every number so far, the four datasets are interchangeable.
+
+### Exercise 9
+
+Change the code to draw a scatter plot of `y` against `x` for each dataset, in a two-by-two grid of panels. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-9
+#| echo: false
+learnr2::question(
+  "Change the code to draw a scatter plot of y against x for each dataset, in a two-by-two grid of panels. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-9-answer
+#| echo: true
+#| fig-alt: "Four scatter plots of y against x, one per Anscombe dataset. Dataset I is a rising cloud of points, II is a smooth arch, III is a nearly perfect line with one high outlier, and IV is a vertical stack of points at x equal to 8 with one point far to the right."
+anscombe = pd.read_csv("data/anscombe.csv")
+fig, axes = plt.subplots(2, 2, figsize=(7, 5.5), sharex=True, sharey=True)
+for ax, (name, group) in zip(axes.flat, anscombe.groupby("dataset")):
+    ax.scatter(group["x"], group["y"])
+    ax.set_title(name)
+plt.show()
+```
+
+###
+
+Only dataset I looks like a straight line with scatter around it. Dataset II is a curve, III is a line with one outlier, and IV is a vertical stack at `x` of 8 with one far point that drives its whole correlation.
+
+### Exercise 10
+
+Finish the plot. Draw the shared fitted line in every panel, and add a title, a subtitle stating the main finding, panel and axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Draw the shared fitted line in every panel, and add a title, a subtitle stating the main finding, panel and axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: summary-statistics-and-anscombes-quartet-10-answer
+#| echo: true
+#| fig-alt: "Finished grid of four scatter plots of y against x for Anscombe's datasets I to IV, each with the same dashed fitted line, y equals 3 plus 0.5 x. The line runs through the middle of the cloud in dataset I but misses the curve in II, is pulled by the outlier in III, and rests on a single point in IV, as the subtitle says."
+anscombe = pd.read_csv("data/anscombe.csv")
+line_x = np.array([3, 20])
+fig, axes = plt.subplots(2, 2, figsize=(7.2, 6), sharex=True, sharey=True)
+for ax, (name, group) in zip(axes.flat, anscombe.groupby("dataset")):
+    ax.scatter(group["x"], group["y"], alpha=0.8)
+    ax.plot(line_x, 3 + 0.5 * line_x, color="gray", linestyle="--")
+    ax.set_title(f"Dataset {name}", fontsize=10)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+for ax in axes[1]:
+    ax.set_xlabel("x")
+for ax in axes[:, 0]:
+    ax.set_ylabel("y")
+fig.suptitle("y Against x in Anscombe's Four Datasets", fontweight="bold")
+fig.text(0.5, 0.915, "Identical means, variances, correlations, and fitted lines hide four different shapes",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: Anscombe (1973), the anscombe data frame in R",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.92])
+plt.show()
+```
+
+###
+
+Although it is common to summarize a probability distribution (or points sampled from a distribution) using simple statistics such as the mean and variance, this can lose a lot of information. The one fitted line describes dataset I well and the other three badly.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The graphic shows four scatter plots of `y` against `x`, one for each of Anscombe's datasets, each with the same fitted line. The datasets share their means, variances, correlation, and line, but one is a cloud, one a curve, one a line with an outlier, and one a stack with a single far point.
+
+###
+
+The book's Datasaurus Dozen makes the same point at a larger scale, with a dataset shaped like a dinosaur and others that share its summary statistics.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Anscombe's quartet summaries and plot
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: summary-statistics-and-anscombes-quartet-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add Anscombe's quartet summaries and plot\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-univariate $ git log --oneline -3
+5d2e8f0 Add Anscombe's quartet summaries and plot
+c71a9b3 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Anscombe built these datasets to show statisticians that a plot can reveal what a table of summaries hides. Plot the data before you trust a summary of it.
+
+## Bayes' rule and logistic regression
+
+This section uses Bayes' rule to read a medical test, simulates the Monty Hall game, and fits a logistic regression to Iris flowers.
+
+### Exercise 1
+
+Start a new chunk. A COVID-19 test has 87.5% sensitivity and 97.5% specificity, and 10% of people are infected. Show, as percentages, the chance of infection after a positive test and after a negative one. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk. A COVID-19 test has 87.5% sensitivity and 97.5% specificity, and 10% of people are infected. Show, as percentages, the chance of infection after a positive test and after a negative one. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-1-answer
+#| echo: true
+sensitivity, specificity, prior = 0.875, 0.975, 0.10
+positive = sensitivity * prior / (sensitivity * prior + (1 - specificity) * (1 - prior))
+negative = (1 - sensitivity) * prior / ((1 - sensitivity) * prior + specificity * (1 - prior))
+pd.DataFrame({
+    "test_result": ["positive", "negative"],
+    "chance_infected_pct": [100 * positive, 100 * negative],
+}).round(1)
+```
+
+###
+
+So there is a 79.5% chance you are infected. In Bayes' rule the 10% infection rate is the *prior*, the test's accuracy gives the *likelihood*, and the 79.5% is the *posterior*, the belief after seeing the data.
+
+### Exercise 2
+
+Change the code to repeat the calculation when 1% of people are infected, showing both infection rates in one table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-2
+#| echo: false
+learnr2::question(
+  "Change the code to repeat the calculation when 1% of people are infected, showing both infection rates in one table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-2-answer
+#| echo: true
+sensitivity, specificity = 0.875, 0.975
+rows = []
+for prior in [0.10, 0.01]:
+    positive = sensitivity * prior / (sensitivity * prior + (1 - specificity) * (1 - prior))
+    negative = (1 - sensitivity) * prior / ((1 - sensitivity) * prior + specificity * (1 - prior))
+    rows.append({
+        "prior_pct": 100 * prior,
+        "after_positive_pct": 100 * positive,
+        "after_negative_pct": 100 * negative,
+    })
+pd.DataFrame(rows).round(1)
+```
+
+###
+
+The fact that you only have a 26% chance of being infected with COVID-19, even after a positive test, is very counter-intuitive. The reason is that a single positive test is more likely to be a false positive than due to the disease, since the disease is rare.
+
+### Exercise 3
+
+Change the code to imagine 100,000 people, 1% of them infected, all tested. Show how many in each group, infected or not, test positive and test negative. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-3
+#| echo: false
+learnr2::question(
+  "Change the code to imagine 100,000 people, 1% of them infected, all tested. Show how many in each group, infected or not, test positive and test negative. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-3-answer
+#| echo: true
+sensitivity, specificity = 0.875, 0.975
+infected, healthy = 1_000, 99_000
+counts = pd.DataFrame({
+    "test_positive": [sensitivity * infected, (1 - specificity) * healthy],
+    "test_negative": [(1 - sensitivity) * infected, specificity * healthy],
+}, index=["infected", "not infected"]).round().astype(int)
+print("Share of positives who are infected:",
+      round(counts.loc["infected", "test_positive"] / counts["test_positive"].sum(), 3))
+counts
+```
+
+###
+
+Of the 3,350 people who test positive, only 875 are infected, which is the same 26.1% that Bayes' rule gave. Bayes' rule turns the *prior*, 1% infected, into the *posterior*, 26.1% infected among those who test positive.
+
+### Exercise 4
+
+In your own words, what is the posterior in Bayes' rule?
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-4
+#| echo: false
+learnr2::question(
+  "In your own words, what is the posterior in Bayes' rule?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The posterior is the probability of something hidden, such as being infected, after we see data, such as a positive test. Bayes' rule gets it by combining the prior, what we believed before the data, with the likelihood of the data.
+
+###
+
+Of course, the above calculations assume we know the sensitivity and specificity of the test. In practice those rates are themselves estimated from data, with uncertainty of their own.
+
+### Exercise 5
+
+Change the code to simulate 10,000 rounds of the Monty Hall game, with seed 42, in which the contestant always picks door 1 first. Show how often staying with door 1 wins and how often switching wins. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-5
+#| echo: false
+learnr2::question(
+  "Change the code to simulate 10,000 rounds of the Monty Hall game, with seed 42, in which the contestant always picks door 1 first. Show how often staying with door 1 wins and how often switching wins. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-5-answer
+#| echo: true
+rng = np.random.default_rng(42)
+prize = rng.integers(1, 4, size=10_000)
+pd.DataFrame({
+    "strategy": ["stay with door 1", "switch"],
+    "win_rate": [(prize == 1).mean(), (prize != 1).mean()],
+})
+```
+
+###
+
+Intuitively, it seems it should make no difference, since your initial choice of door cannot influence the location of the prize. Yet switching wins 66% of the simulated games, because the host never opens the prize door, so switching wins whenever the first pick was wrong.
+
+### Exercise 6
+
+Download `iris.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/introduction/data/iris.csv` and save it as `data/iris.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-6
+#| echo: false
+learnr2::question(
+  "Download iris.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/introduction/data/iris.csv and save it as data/iris.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-univariate $ ls data
+anscombe.csv  iris.csv
+```
+
+###
+
+This is the same `iris.csv` as in the Introduction tutorial, 150 flowers measured in centimeters. The chapter uses one feature, petal width, to tell Virginica flowers from the rest.
+
+### Exercise 7
+
+Start a new chunk at the bottom of `work.qmd` that reads `data/iris.csv` and adds a column that is 1 for Virginica flowers and 0 for the others. Show the number of flowers and the average petal width in each group. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that reads data/iris.csv and adds a column that is 1 for Virginica flowers and 0 for the others. Show the number of flowers and the average petal width in each group. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-7-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+iris.groupby("virginica")["petal_width"].agg(["count", "mean"]).round(2)
+```
+
+###
+
+A variable that is either 1 or 0, like `virginica`, follows a *Bernoulli distribution*, whose one parameter is the probability of a 1. Here 50 of the 150 flowers are Virginica, and their petals average 2.03 cm wide, against 0.79 cm for the rest.
+
+### Exercise 8
+
+Change the code to fit a logistic regression that predicts `virginica` from petal width. Show the fitted weight, the bias, and the decision boundary, the petal width at which the predicted probability is 0.5. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-8
+#| echo: false
+learnr2::question(
+  "Change the code to fit a logistic regression that predicts virginica from petal width. Show the fitted weight, the bias, and the decision boundary, the petal width at which the predicted probability is 0.5. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-8-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+model = LogisticRegression().fit(iris[["petal_width"]], iris["virginica"])
+weight, bias = model.coef_[0, 0], model.intercept_[0]
+pd.DataFrame({
+    "weight": [weight],
+    "bias": [bias],
+    "decision_boundary_cm": [-bias / weight],
+}).round(2)
+```
+
+###
+
+The decision boundary is a petal width of 1.66 cm, close to the 1.7 cm in the book's version of this model. **scikit-learn** shrinks the weight a little by default, a choice the book's Chapter 10 explains as regularization.
+
+### Exercise 9
+
+Change the code to show, for petal widths of 1.0, 1.5, 2.0, and 2.5 cm, the model's log odds, the bias plus the weight times the width, and the probability of Virginica that the sigmoid function turns it into. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-9
+#| echo: false
+learnr2::question(
+  "Change the code to show, for petal widths of 1.0, 1.5, 2.0, and 2.5 cm, the model's log odds, the bias plus the weight times the width, and the probability of Virginica that the sigmoid function turns it into. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-9-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+model = LogisticRegression().fit(iris[["petal_width"]], iris["virginica"])
+widths = np.array([1.0, 1.5, 2.0, 2.5])
+log_odds = model.intercept_[0] + model.coef_[0, 0] * widths
+pd.DataFrame({
+    "petal_width": widths,
+    "log_odds": log_odds,
+    "probability": expit(log_odds),
+}).round(3)
+```
+
+###
+
+The log odds run from -2.861 at 1.0 cm to 3.638 at 2.5 cm, and the sigmoid squeezes them into probabilities from 0.054 to 0.974. It should be clear from this example why it would be inappropriate to use linear regression for a (binary) classification problem.
+
+### Exercise 10
+
+Change the code to add each flower's predicted probability of Virginica and its predicted class, 1 when that probability is above 0.5. Show a table of predicted against actual class. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-10
+#| echo: false
+learnr2::question(
+  "Change the code to add each flower's predicted probability of Virginica and its predicted class, 1 when that probability is above 0.5. Show a table of predicted against actual class. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-10-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+model = LogisticRegression().fit(iris[["petal_width"]], iris["virginica"])
+iris["probability"] = model.predict_proba(iris[["petal_width"]])[:, 1]
+iris["predicted"] = (iris["probability"] > 0.5).astype(int)
+pd.crosstab(iris["virginica"], iris["predicted"])
+```
+
+###
+
+The model gets 144 of the 150 flowers right, missing 4 Virginica flowers and wrongly flagging 2 others. All 6 have petals between 1.4 and 1.8 cm wide, where the two groups overlap.
+
+### Exercise 11
+
+Change the code to plot each flower's class, 0 or 1, against its petal width, with the model's probability of Virginica drawn as a curve across petal widths from 0 to 3 cm. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot each flower's class, 0 or 1, against its petal width, with the model's probability of Virginica drawn as a curve across petal widths from 0 to 3 cm. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-11-answer
+#| echo: true
+#| fig-alt: "Scatter plot of class, 0 for other species and 1 for Virginica, against petal width, with an S-shaped curve of the predicted probability of Virginica from 0 to 3 cm. The curve stays near 0 below 1 cm, rises steeply between about 1.4 and 2 cm, and is near 1 by 2.5 cm."
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+model = LogisticRegression().fit(iris[["petal_width"]], iris["virginica"])
+grid = pd.DataFrame({"petal_width": np.linspace(0, 3, 300)})
+fig, ax = plt.subplots(figsize=(7, 4.2))
+ax.scatter(iris["petal_width"], iris["virginica"], alpha=0.4)
+ax.plot(grid["petal_width"], model.predict_proba(grid)[:, 1])
+plt.show()
+```
+
+###
+
+Every Virginica petal is at least 1.4 cm wide and every other petal at most 1.8 cm wide, so the two rows of points overlap only between those widths. The curve climbs from near 0 to near 1 across that overlap.
+
+### Exercise 12
+
+Finish the plot. Mark the decision boundary with a dashed line, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the decision boundary with a dashed line, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayes-rule-and-logistic-regression-12-answer
+#| echo: true
+#| fig-alt: "Finished plot of class, 0 for other species and 1 for Virginica, against petal width, with an S-shaped curve of the probability of Virginica and a dashed vertical line at the decision boundary, 1.66 cm. The curve crosses 0.5 at the line, and the subtitle says that flowers with petals wider than 1.66 cm are more likely Virginica than not."
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+model = LogisticRegression().fit(iris[["petal_width"]], iris["virginica"])
+boundary = -model.intercept_[0] / model.coef_[0, 0]
+grid = pd.DataFrame({"petal_width": np.linspace(0, 3, 300)})
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.scatter(iris["petal_width"], iris["virginica"], alpha=0.4, label="Flowers (1 = Virginica)")
+ax.plot(grid["petal_width"], model.predict_proba(grid)[:, 1], label="Probability of Virginica")
+ax.axvline(boundary, color="gray", linestyle="--", label=f"Decision boundary ({boundary:.2f} cm)")
+fig.suptitle("Probability of Virginica by Petal Width", fontweight="bold")
+ax.set_title(f"Flowers with petals wider than {boundary:.2f} cm are more likely Virginica than not",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Petal width (cm)")
+ax.set_ylabel("Probability of Virginica")
+ax.legend(frameon=False, loc="center left")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Fisher's Iris data (1936), as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+A straight line fit to the same 0s and 1s would not stay between them. In such a model, the probabilities would increase above 1 as we move far enough to the right, and below 0 as we move far enough to the left.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: bayes-rule-and-logistic-regression-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows each Iris flower at 1 if it is Virginica and at 0 if not, against its petal width, with the logistic regression's probability of Virginica as an S-shaped curve. The curve crosses 0.5 at the dashed decision boundary, 1.66 cm, so flowers with wider petals are more likely Virginica.
+
+###
+
+With more than two classes, the sigmoid is replaced by the *softmax* function, which turns a vector of scores into probabilities that add up to 1. Fit to all three Iris species, that model is *multinomial logistic regression*.
+
+## Summary
+
+This tutorial covered [Chapter 2: Probability: Univariate Models](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=63) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** to summarize Anscombe's four datasets, **NumPy** to apply Bayes' rule to a medical test and to simulate the Monty Hall game, and **scikit-learn** and **Matplotlib** to fit and plot a logistic regression.
+
+For more, see the **SciPy** guide to [statistical distributions](https://docs.scipy.org/doc/scipy/tutorial/stats.html) and the **scikit-learn** user guide on [logistic regression](https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `probability-univariate` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your probability-univariate repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/probability-univariate/blob/main/work.qmd
+```
+
+###
+
+The Gaussian distribution is the most widely used distribution in statistics and machine learning. Its two parameters, the mean and the variance, are easy to read, and sums of many independent variables tend toward its bell shape.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/probability-univariate/work.html
+```
+
+###
+
+The *central limit theorem* says that the mean of many independent draws from almost any distribution is close to Gaussian. The book shows it with means of draws from a skewed beta distribution, which look more and more like a bell curve as the number of draws grows.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "probability-univariate")
+```

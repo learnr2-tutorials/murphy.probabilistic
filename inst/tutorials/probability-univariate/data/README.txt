@@ -1,0 +1,1 @@
+anscombe.csv: Anscombe's quartet, four datasets of 11 (x, y) points each, from F. J. Anscombe (1973), "Graphs in Statistical Analysis," The American Statistician 27(1), 17-21. Copied from the anscombe data frame in R's datasets package (R 4.x) and reshaped to long form by data-raw/make_anscombe.R in the package's repository, with columns dataset (I, II, III, IV), x, and y.
