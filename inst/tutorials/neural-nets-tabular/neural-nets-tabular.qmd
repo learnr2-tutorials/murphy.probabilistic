@@ -1,0 +1,1111 @@
+---
+title: "Neural Networks for Tabular Data"
+subtitle: "Solving the XOR problem with a multilayer perceptron, and watching a network overfit handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 13
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 13: Neural Networks for Tabular Data](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=455) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[scikit-learn](https://scikit-learn.org/stable/)** to solve the XOR problem with a multilayer perceptron and to train one on handwritten digits, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `neural-nets-tabular`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Neural Networks for Tabular Data"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named neural-nets-tabular. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Neural Networks for Tabular Data\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Logistic, linear, and Poisson regression all pass a weighted sum of the inputs to a fixed function. However, all these models make the strong assumption that the input-output mapping is linear.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, along with the **scikit-learn** tools for the bundled digits data, logistic regression, the multilayer perceptron classifier, log loss, and train-test splits. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, along with the scikit-learn tools for the bundled digits data, logistic regression, the multilayer perceptron classifier, log loss, and train-test splits. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_digits
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
+```
+
+###
+
+**scikit-learn**'s multilayer perceptron is enough for small tables, but it runs only on the CPU and offers few kinds of layer. **[PyTorch](https://pytorch.org/docs/stable/)**, **[JAX](https://docs.jax.dev/)**, and **[TensorFlow](https://www.tensorflow.org/)**, which the book's notebooks use, build much larger networks and train them on GPUs.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `neural-nets-tabular` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the neural-nets-tabular repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+neural-nets-tabular $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+Tabular data is data stored as a table with one row per example and one column per feature, such as height, weight, or age. A multilayer perceptron makes no assumptions about how those columns relate to each other, so it must learn that from the data.
+
+## XOR and the multilayer perceptron
+
+This section shows that no straight line can separate the two classes of the XOR problem, and that a multilayer perceptron with one hidden layer can.
+
+### Exercise 1
+
+Add a chunk that makes the truth table of the exclusive OR function: every combination of two binary inputs, `x1` and `x2`, and an output, `y`, that is 1 when exactly one input is 1. Call the table `truth` and print it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that makes the truth table of the exclusive OR function: every combination of two binary inputs, x1 and x2, and an output, y, that is 1 when exactly one input is 1. Call the table truth and print it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-1-answer
+#| echo: true
+truth = pd.DataFrame({"x1": [0, 0, 1, 1], "x2": [0, 1, 0, 1]}).assign(y=lambda d: d["x1"] ^ d["x2"])
+truth
+```
+
+###
+
+One of the most famous examples from the Perceptrons book is the XOR problem. Here the goal is to learn a function that computes the exclusive OR of its two binary inputs.
+
+### Exercise 2
+
+Build the chapter's hand-made network. Add a hidden unit `h1` that is 1 when `x1 + x2 - 1.5` is at least 0, a hidden unit `h2` that is 1 when `x1 + x2 - 0.5` is at least 0, and an `output` that is 1 when `h2 - h1 - 0.5` is at least 0. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-2
+#| echo: false
+learnr2::question(
+  "Build the chapter's hand-made network. Add a hidden unit h1 that is 1 when x1 + x2 - 1.5 is at least 0, a hidden unit h2 that is 1 when x1 + x2 - 0.5 is at least 0, and an output that is 1 when h2 - h1 - 0.5 is at least 0. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-2-answer
+#| echo: true
+def step(a):
+    return (a >= 0).astype(int)
+
+truth = (
+    pd.DataFrame({"x1": [0, 0, 1, 1], "x2": [0, 1, 0, 1]})
+    .assign(y=lambda d: d["x1"] ^ d["x2"],
+            h1=lambda d: step(d["x1"] + d["x2"] - 1.5),
+            h2=lambda d: step(d["x1"] + d["x2"] - 0.5),
+            output=lambda d: step(d["h2"] - d["h1"] - 0.5))
+)
+truth
+```
+
+###
+
+Each unit is a *perceptron*: it takes a weighted sum of its inputs plus a bias and outputs 1 if the sum is at least 0. Here `h1` computes AND, `h2` computes OR, and the output, OR but not AND, matches `y` in all four rows.
+
+### Exercise 3
+
+Download `xor.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/neural-nets-tabular/data/xor.csv` and save it as `data/xor.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-3
+#| echo: false
+learnr2::question(
+  "Download xor.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/neural-nets-tabular/data/xor.csv and save it as data/xor.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+neural-nets-tabular $ ls data
+xor.csv
+```
+
+###
+
+`xor.csv` holds the chapter's noisy version of XOR, made with the book's own code: 20 points scattered around each of four corners, with the class of each corner set by the truth table. By generalizing this example, we can show that an MLP can represent any logical function.
+
+### Exercise 4
+
+Start a new chunk at the bottom of `work.qmd` that reads `data/xor.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that reads data/xor.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-4-answer
+#| echo: true
+xor = pd.read_csv("data/xor.csv")
+print(xor.shape)
+xor.head()
+```
+
+###
+
+The table has 80 points, each with two inputs and a class. Unlike the truth table, the inputs are not 0 and 1, since the corners sit at 1 and 5 and every point is jittered around its corner.
+
+### Exercise 5
+
+Change the code to show the number of points and the mean of each input for each class. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-5
+#| echo: false
+learnr2::question(
+  "Change the code to show the number of points and the mean of each input for each class. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-5-answer
+#| echo: true
+xor = pd.read_csv("data/xor.csv")
+xor.groupby("y").agg(points=("x1", "size"), x1=("x1", "mean"), x2=("x2", "mean")).round(2)
+```
+
+###
+
+Each class has 40 points, and both classes are centered at almost the same place, near 3 on each input. Class 0 sits at two opposite corners and class 1 at the other two, so their averages cancel out.
+
+### Exercise 6
+
+Change the code to fit a logistic regression that predicts the class from both inputs. Print its coefficients and the share of training points it classifies correctly. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-6
+#| echo: false
+learnr2::question(
+  "Change the code to fit a logistic regression that predicts the class from both inputs. Print its coefficients and the share of training points it classifies correctly. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-6-answer
+#| echo: true
+xor = pd.read_csv("data/xor.csv")
+X = xor[["x1", "x2"]]
+logistic = LogisticRegression().fit(X, xor["y"])
+print("Coefficients:", logistic.coef_.round(3), "intercept:", logistic.intercept_.round(3))
+print("Accuracy:", logistic.score(X, xor["y"]))
+```
+
+###
+
+Since the decision boundaries represented by perceptrons are linear, they are very limited in what they can represent. Logistic regression draws one straight boundary too, and with coefficients near zero it gets only 51% of the points right, about what a coin would.
+
+### Exercise 7
+
+Add a multilayer perceptron with one hidden layer of 4 units, fit with the L-BFGS solver, which suits small datasets, and seed 0. Print its accuracy on the training points next to the logistic regression's. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-7
+#| echo: false
+learnr2::question(
+  "Add a multilayer perceptron with one hidden layer of 4 units, fit with the L-BFGS solver, which suits small datasets, and seed 0. Print its accuracy on the training points next to the logistic regression's. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-7-answer
+#| echo: true
+xor = pd.read_csv("data/xor.csv")
+X = xor[["x1", "x2"]]
+logistic = LogisticRegression().fit(X, xor["y"])
+mlp = MLPClassifier(hidden_layer_sizes=(4,), solver="lbfgs", random_state=0).fit(X, xor["y"])
+print("Logistic regression accuracy:", logistic.score(X, xor["y"]))
+print("MLP accuracy:", mlp.score(X, xor["y"]))
+```
+
+###
+
+However, we can overcome this problem by stacking multiple perceptrons on top of each other. The network learns its own weights from the data, instead of the hand-set ones of the truth table, and classifies all 80 points correctly.
+
+### Exercise 8
+
+Change the code to show the shape of each of the MLP's weight matrices and bias vectors, and its total number of parameters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-8
+#| echo: false
+learnr2::question(
+  "Change the code to show the shape of each of the MLP's weight matrices and bias vectors, and its total number of parameters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-8-answer
+#| echo: true
+xor = pd.read_csv("data/xor.csv")
+X = xor[["x1", "x2"]]
+mlp = MLPClassifier(hidden_layer_sizes=(4,), solver="lbfgs", random_state=0).fit(X, xor["y"])
+print("Weight shapes:", [w.shape for w in mlp.coefs_])
+print("Bias shapes:", [b.shape for b in mlp.intercepts_])
+print("Parameters:", sum(w.size for w in mlp.coefs_) + sum(b.size for b in mlp.intercepts_))
+```
+
+###
+
+The hidden layer has a 2 by 4 weight matrix and 4 biases, and the output unit has 4 weights and 1 bias, 17 parameters in all. The 4 hidden units are called *hidden* because their values never appear in the data: the network invents them as new features.
+
+### Exercise 9
+
+Change the code to fit the same MLP with each seed from 0 to 9, and show each seed's accuracy and number of iterations. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-9
+#| echo: false
+learnr2::question(
+  "Change the code to fit the same MLP with each seed from 0 to 9, and show each seed's accuracy and number of iterations. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-9-answer
+#| echo: true
+xor = pd.read_csv("data/xor.csv")
+X = xor[["x1", "x2"]]
+rows = []
+for seed in range(10):
+    mlp = MLPClassifier(hidden_layer_sizes=(4,), solver="lbfgs", random_state=seed).fit(X, xor["y"])
+    rows.append({"seed": seed, "accuracy": mlp.score(X, xor["y"]), "iterations": mlp.n_iter_})
+pd.DataFrame(rows)
+```
+
+###
+
+In particular, we note that the DNN loss is not a convex objective, so in general we will not be able to find the global optimum. Only 4 of the 10 seeds reach 100%, and seeds 2 and 9 stop at about 75%, stuck in a solution that gets almost all 20 points of the top right corner wrong.
+
+### Exercise 10
+
+Change the code to fit the seed 0 MLP with four different activation functions for the hidden units: the identity, the logistic sigmoid, tanh, and ReLU. Show each one's accuracy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-10
+#| echo: false
+learnr2::question(
+  "Change the code to fit the seed 0 MLP with four different activation functions for the hidden units: the identity, the logistic sigmoid, tanh, and ReLU. Show each one's accuracy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-10-answer
+#| echo: true
+xor = pd.read_csv("data/xor.csv")
+X = xor[["x1", "x2"]]
+rows = []
+for activation in ["identity", "logistic", "tanh", "relu"]:
+    mlp = MLPClassifier(hidden_layer_sizes=(4,), activation=activation, solver="lbfgs",
+                        random_state=0).fit(X, xor["y"])
+    rows.append({"activation": activation, "accuracy": mlp.score(X, xor["y"])})
+pd.DataFrame(rows)
+```
+
+###
+
+An *activation function* is the function each hidden unit applies to its weighted sum before passing it on. With the identity, the stack of layers collapses into one linear model and scores 0.5125, exactly the logistic regression's accuracy, while ReLU, the default, scores 1.0.
+
+### Exercise 11
+
+In your own words, what is an activation function?
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-11
+#| echo: false
+learnr2::question(
+  "In your own words, what is an activation function?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+An activation function is the function a hidden unit applies to the weighted sum of its inputs. It has to be nonlinear, like the sigmoid, tanh, or ReLU, because with the identity the whole network is just a linear model.
+
+###
+
+We are free to use any kind of differentiable activation function we like at each layer. The ReLU function simply “turns off” negative inputs, and passes positive inputs unchanged.
+
+### Exercise 12
+
+Change the code to plot the seed 0 ReLU network's predicted probability of class 1 over a grid covering the inputs from -1 to 7.5, with the 80 points on top, colored by class. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-12
+#| echo: false
+learnr2::question(
+  "Change the code to plot the seed 0 ReLU network's predicted probability of class 1 over a grid covering the inputs from -1 to 7.5, with the 80 points on top, colored by class. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-12-answer
+#| echo: true
+#| fig-alt: "Filled contour plot of the network's predicted probability of class 1 over the square from -1 to 7.5 on both inputs, with 80 points in four clusters on top. The high-probability regions cover the clusters at the top left and bottom right, which are class 1, and the low-probability regions cover the other two corners."
+xor = pd.read_csv("data/xor.csv")
+X = xor[["x1", "x2"]]
+mlp = MLPClassifier(hidden_layer_sizes=(4,), solver="lbfgs", random_state=0).fit(X, xor["y"])
+x1, x2 = np.meshgrid(np.linspace(-1, 7.5, 171), np.linspace(-1, 7.5, 171))
+grid = pd.DataFrame({"x1": x1.ravel(), "x2": x2.ravel()})
+fig, ax = plt.subplots(figsize=(6, 5))
+ax.contourf(x1, x2, mlp.predict_proba(grid)[:, 1].reshape(x1.shape), levels=10, cmap="RdBu_r")
+ax.scatter(xor["x1"], xor["x2"], c=xor["y"], cmap="RdBu_r", edgecolors="black")
+plt.show()
+```
+
+###
+
+The network gives the two class 1 corners a high probability and the rest of the square a low one, a pattern no single straight line could draw. Its boundaries are made of straight pieces, because each ReLU hidden unit switches on along one side of a line.
+
+### Exercise 13
+
+Finish the plot. Show the logistic regression's predicted probability in a panel to the left of the network's, label each panel with its model and accuracy, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, and a color bar. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-13
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the logistic regression's predicted probability in a panel to the left of the network's, label each panel with its model and accuracy, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, and a color bar. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: xor-and-the-multilayer-perceptron-13-answer
+#| echo: true
+#| fig-alt: "Two filled contour plots side by side of the predicted probability of class 1 over the square from -1 to 7.5 on both inputs, with the 80 XOR points on top. The left panel, logistic regression with 51% accuracy, is a nearly uniform pale color, close to 0.5, everywhere, and the right panel, an MLP with 4 hidden units and 100% accuracy, puts high probability around the two class 1 corners and low probability around the other two, as the subtitle says."
+xor = pd.read_csv("data/xor.csv")
+X = xor[["x1", "x2"]]
+models = {
+    "Logistic regression": LogisticRegression().fit(X, xor["y"]),
+    "MLP, 4 hidden ReLU units": MLPClassifier(hidden_layer_sizes=(4,), solver="lbfgs",
+                                              random_state=0).fit(X, xor["y"]),
+}
+x1, x2 = np.meshgrid(np.linspace(-1, 7.5, 171), np.linspace(-1, 7.5, 171))
+grid = pd.DataFrame({"x1": x1.ravel(), "x2": x2.ravel()})
+fig, axes = plt.subplots(1, 2, figsize=(9, 4.8), sharey=True)
+for ax, (name, model) in zip(axes, models.items()):
+    fill = ax.contourf(x1, x2, model.predict_proba(grid)[:, 1].reshape(x1.shape),
+                       levels=np.linspace(0, 1, 11), cmap="RdBu_r")
+    ax.scatter(xor["x1"], xor["x2"], c=xor["y"], cmap="RdBu_r", edgecolors="black")
+    ax.set_title(f"{name}, accuracy {model.score(X, xor['y']):.0%}", fontsize=10)
+    ax.set_xlabel("Input x1")
+axes[0].set_ylabel("Input x2")
+fig.suptitle("Predicted Probability of Class 1 for the Noisy XOR Data", fontweight="bold")
+fig.text(0.5, 0.915, "A straight boundary cannot separate XOR, but one hidden layer of 4 units can",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: the book's noisy XOR data (pyprobml, seed 12), 80 points",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 0.9, 0.92])
+fig.colorbar(fill, cax=fig.add_axes([0.91, 0.15, 0.02, 0.65]), label="Predicted probability of class 1")
+plt.show()
+```
+
+###
+
+The logistic regression's predicted probability stays between 0.44 and 0.56 everywhere, so it has no idea which class any point is. The network's probabilities reach nearly 0 and 1 at the four corners and pass through 0.5 only between clusters.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows two models' predicted probability of class 1 for the noisy XOR data, logistic regression on the left and an MLP with 4 hidden units on the right. Logistic regression predicts about 0.5 everywhere and gets 51% right, while the network separates the four corners and gets all 80 points right.
+
+###
+
+The network finds its weights by following the gradient of the log loss, and the *backpropagation* algorithm computes those gradients by applying the chain rule of calculus layer by layer, from the output back to the input. Libraries such as **PyTorch** and **JAX** do this automatically for any network, which is called *automatic differentiation*.
+
+### Exercise 15
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add XOR and the multilayer perceptron
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: xor-and-the-multilayer-perceptron-15
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add XOR and the multilayer perceptron\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+neural-nets-tabular $ git log --oneline -3
+a71c3e9 Add XOR and the multilayer perceptron
+4be2d10 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+In 1969, Marvin Minsky and Seymour Papert used the XOR problem, in their book *Perceptrons*, to show what a single perceptron cannot do. Networks with hidden layers that could learn their own weights came into wide use only after backpropagation made training them practical.
+
+## Training and regularizing an MLP
+
+This section trains a larger network on handwritten digits and watches it overfit, then tries weight decay and early stopping.
+
+### Exercise 1
+
+Start a new chunk that loads the handwritten digits that come with **scikit-learn**. Print the shape of the images, the label of the first one, and the first image's pixel values. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the handwritten digits that come with scikit-learn. Print the shape of the images, the label of the first one, and the first image's pixel values. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-1-answer
+#| echo: true
+digits = load_digits()
+print(digits.images.shape)
+print("Label:", digits.target[0])
+digits.images[0]
+```
+
+###
+
+There are 1,797 images of 8 by 8 pixels, each pixel a gray level from 0 to 16, and the first one is a 0, with the ring of its stroke visible in the numbers. To apply an MLP to image classification, we need to “flatten” the 2d input into 1d vector.
+
+### Exercise 2
+
+Change the code to count the images of each digit. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-2
+#| echo: false
+learnr2::question(
+  "Change the code to count the images of each digit. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-2-answer
+#| echo: true
+digits = load_digits()
+pd.Series(digits.target).value_counts().sort_index()
+```
+
+###
+
+The ten digits are nearly balanced, from 174 to 183 images each, so a model that guessed one digit every time would be right only about 10% of the time. These images are a small, low-resolution cousin of MNIST, the 70,000 images of 28 by 28 pixels that the chapter's notebooks use.
+
+### Exercise 3
+
+Rescale the pixels to run from 0 to 1. Put 20% of the images in a training set and 80% in a validation set, with seed 0, as `X_train`, `X_val`, `y_train`, and `y_val`. Print the shapes of the two input sets. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-3
+#| echo: false
+learnr2::question(
+  "Rescale the pixels to run from 0 to 1. Put 20% of the images in a training set and 80% in a validation set, with seed 0, as X_train, X_val, y_train, and y_val. Print the shapes of the two input sets. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-3-answer
+#| echo: true
+digits = load_digits()
+X_train, X_val, y_train, y_val = train_test_split(digits.data / 16, digits.target,
+                                                  test_size=0.8, random_state=0)
+print(X_train.shape, X_val.shape)
+```
+
+###
+
+Each image is now a row of 64 numbers, and only 359 images go to training. A small training set makes overfitting easy to see, and the large validation set measures accuracy on new images precisely.
+
+### Exercise 4
+
+Fit an MLP with two hidden layers of 128 units each, a learning rate of 0.01, and seed 0. Print its number of epochs, its number of parameters, and its accuracy on the training and validation sets. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-4
+#| echo: false
+learnr2::question(
+  "Fit an MLP with two hidden layers of 128 units each, a learning rate of 0.01, and seed 0. Print its number of epochs, its number of parameters, and its accuracy on the training and validation sets. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-4-answer
+#| echo: true
+digits = load_digits()
+X_train, X_val, y_train, y_val = train_test_split(digits.data / 16, digits.target,
+                                                  test_size=0.8, random_state=0)
+mlp = MLPClassifier(hidden_layer_sizes=(128, 128), learning_rate_init=0.01,
+                    random_state=0).fit(X_train, y_train)
+print("Epochs:", mlp.n_iter_)
+print("Parameters:", sum(w.size for w in mlp.coefs_) + sum(b.size for b in mlp.intercepts_))
+print("Training accuracy:", mlp.score(X_train, y_train))
+print("Validation accuracy:", round(mlp.score(X_val, y_val), 4))
+```
+
+###
+
+An *epoch* is one pass over the training set, and the network stopped after 48 of them, once its training loss stopped improving. With 26,122 parameters fit to 359 images, it gets every training image right but only 95.2% of the validation images.
+
+### Exercise 5
+
+Change the code to fit the same MLP with weight decay penalties of 0.0001, 0.01, 1, and 10. For each, show the training and validation accuracy and the sum of the squared weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-5
+#| echo: false
+learnr2::question(
+  "Change the code to fit the same MLP with weight decay penalties of 0.0001, 0.01, 1, and 10. For each, show the training and validation accuracy and the sum of the squared weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-5-answer
+#| echo: true
+digits = load_digits()
+X_train, X_val, y_train, y_val = train_test_split(digits.data / 16, digits.target,
+                                                  test_size=0.8, random_state=0)
+rows = []
+for alpha in [0.0001, 0.01, 1, 10]:
+    mlp = MLPClassifier(hidden_layer_sizes=(128, 128), learning_rate_init=0.01, alpha=alpha,
+                        random_state=0).fit(X_train, y_train)
+    rows.append({
+        "alpha": alpha,
+        "train_accuracy": mlp.score(X_train, y_train),
+        "val_accuracy": mlp.score(X_val, y_val),
+        "squared_weights": sum((w ** 2).sum() for w in mlp.coefs_),
+    })
+pd.DataFrame(rows).round(4)
+```
+
+###
+
+A common approach to reduce overfitting is to impose a prior on the parameters, and then use MAP estimation. With a Gaussian prior this penalty is called *weight decay*: a penalty of 1 shrinks the squared weights from 428.28 to 85.41 while validation accuracy holds at 0.9534, and a penalty of 10 is too strong, dropping even training accuracy to 0.8914.
+
+### Exercise 6
+
+Start a new chunk that trains the same MLP, with the default weight decay, one epoch at a time, for 150 epochs. After each epoch, record the log loss on the training and validation sets and the validation accuracy in a table named `curves`. Show every 15th epoch. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk that trains the same MLP, with the default weight decay, one epoch at a time, for 150 epochs. After each epoch, record the log loss on the training and validation sets and the validation accuracy in a table named curves. Show every 15th epoch. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-6-answer
+#| echo: true
+mlp = MLPClassifier(hidden_layer_sizes=(128, 128), learning_rate_init=0.01, random_state=0)
+rows = []
+for epoch in range(1, 151):
+    mlp.partial_fit(X_train, y_train, classes=np.arange(10))
+    rows.append({
+        "epoch": epoch,
+        "train_loss": log_loss(y_train, mlp.predict_proba(X_train)),
+        "val_loss": log_loss(y_val, mlp.predict_proba(X_val)),
+        "val_accuracy": mlp.score(X_val, y_val),
+    })
+curves = pd.DataFrame(rows)
+curves.iloc[14::15].round(4)
+```
+
+###
+
+Training loss falls to almost nothing, 0.0003 by epoch 150, while validation loss falls at first and then creeps back up. Validation accuracy barely moves after the first few dozen epochs, staying near 95%.
+
+### Exercise 7
+
+Start a new chunk that uses `curves` to show the epoch with the lowest validation loss next to the last epoch. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk that uses curves to show the epoch with the lowest validation loss next to the last epoch. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-7-answer
+#| echo: true
+best = curves["val_loss"].idxmin()
+curves.loc[[best, curves.index[-1]]].round(4)
+```
+
+###
+
+Validation loss is lowest at epoch 17, at 0.1982, and by epoch 150 it has risen to 0.2567, while validation accuracy is about the same at both. The network keeps growing more confident on the training images, and that confidence makes its mistakes on new images more costly in log loss.
+
+### Exercise 8
+
+Change the code to plot the training and validation log loss against epoch. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training and validation log loss against epoch. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-8-answer
+#| echo: true
+#| fig-alt: "Line chart of training and validation log loss over 150 epochs. Both fall steeply in the first few epochs, then the training loss sinks toward zero while the validation loss levels off and drifts slowly upward."
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(curves["epoch"], curves["train_loss"], label="training")
+ax.plot(curves["epoch"], curves["val_loss"], label="validation")
+ax.legend()
+plt.show()
+```
+
+###
+
+The steep fall in the first epochs squashes the rest of both curves against the bottom of the plot. A log scale for the loss shows the training loss still falling and the validation loss turning upward.
+
+### Exercise 9
+
+Finish the plot. Use a log scale for the loss, mark the epoch with the lowest validation loss with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use a log scale for the loss, mark the epoch with the lowest validation loss with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: training-and-regularizing-an-mlp-9-answer
+#| echo: true
+#| fig-alt: "Finished line chart of training and validation log loss, on a log scale, over 150 epochs, with a dashed vertical line at the epoch of lowest validation loss. The training loss keeps falling to below 0.001, while the validation loss bottoms out at the dashed line and rises after it, as the subtitle says."
+best = curves.loc[curves["val_loss"].idxmin()]
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(curves["epoch"], curves["train_loss"], label="Training set (359 images)")
+ax.plot(curves["epoch"], curves["val_loss"], label="Validation set (1,438 images)")
+ax.axvline(best["epoch"], color="gray", linestyle="--",
+           label=f"Lowest validation loss, epoch {best['epoch']:.0f}")
+ax.set_yscale("log")
+fig.suptitle("Log Loss by Epoch for an MLP on Handwritten Digits", fontweight="bold")
+ax.set_title(f"Validation loss is lowest at epoch {best['epoch']:.0f} and rises after it, "
+             "while training loss keeps falling", fontsize=10, color="#444444")
+ax.set_xlabel("Epoch")
+ax.set_ylabel("Log loss (log scale)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: handwritten digits bundled with scikit-learn (UCI), 8 by 8 pixels",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The gap between the two curves is the overfitting, and it widens with every epoch after the dashed line. *Early stopping* is the simple cure: keep the weights from the epoch where validation loss was lowest and stop training there.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: training-and-regularizing-an-mlp-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the log loss of an MLP on its training images and on new validation images over 150 epochs, on a log scale. Training loss keeps falling, but validation loss is lowest at epoch 17 and then rises, which is the sign that the network has started to overfit.
+
+###
+
+Dropout can dramatically reduce overfitting and is very widely used. It randomly switches off hidden units during training, so no unit can rely on any other, but **scikit-learn**'s MLP does not offer it, while **PyTorch** does.
+
+## Summary
+
+This tutorial covered [Chapter 13: Neural Networks for Tabular Data](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=455) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **scikit-learn** to solve the XOR problem with a multilayer perceptron and to train one on handwritten digits, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [neural network models](https://scikit-learn.org/stable/modules/neural_networks_supervised.html), and the free book [*Dive into Deep Learning*](https://d2l.ai/), which the chapter draws on for its training details.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `neural-nets-tabular` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your neural-nets-tabular repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/neural-nets-tabular/blob/main/work.qmd
+```
+
+###
+
+Although DNNs can work well, there are often a lot of engineering details that need to be addressed to get good performance. Your page met several of them: the choice of activation, the random seed, the learning rate, the weight decay, and when to stop.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/neural-nets-tabular/work.html
+```
+
+###
+
+Convolutional networks, the subject of the book's next chapter, build in the fact that neighboring pixels belong together. By contrast, with an MLP, we can randomly shuffle (permute) the pixels without affecting the output (assuming we use the same random permutation for all inputs).
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "neural-nets-tabular")
+```

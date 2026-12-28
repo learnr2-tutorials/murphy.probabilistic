@@ -34,5 +34,5 @@ Suggests:
     testthat
 SystemRequirements: Quarto command line tool
     (https://github.com/quarto-dev/quarto-cli); Python (>= 3.10) with numpy,
-    pandas, matplotlib, scipy, scikit-learn, and jupyter.
+    pandas, matplotlib, scipy, scikit-learn, torch, and jupyter.
 Config/roxygen2/version: 8.1.2

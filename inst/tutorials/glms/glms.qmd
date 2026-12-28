@@ -1,0 +1,1207 @@
+---
+title: "Generalized Linear Models"
+subtitle: "Poisson regression of car insurance claims, and why the deviance, not the squared error, picks the right model."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 12
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import poisson
+from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyRegressor
+from sklearn.linear_model import LinearRegression, PoissonRegressor
+from sklearn.metrics import mean_absolute_error, mean_poisson_deviance, mean_squared_error
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, KBinsDiscretizer, OneHotEncoder, StandardScaler
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 12: Generalized Linear Models](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=445) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[SciPy](https://docs.scipy.org/doc/scipy/)** to explore French car insurance claims, **[scikit-learn](https://scikit-learn.org/stable/)** to fit constant, linear, and Poisson regressions to them, and **[Matplotlib](https://matplotlib.org/stable/)** to plot the results. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `glms`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Generalized Linear Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named glms. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Generalized Linear Models\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+In linear regression and logistic regression, the mean of the output is a function of a weighted sum of the inputs. A *generalized linear model*, or *GLM*, keeps that weighted sum and lets the output follow another distribution, such as the Poisson for counts.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface, the Poisson distribution from **SciPy**, and the **scikit-learn** tools for constant, linear, and Poisson regression, train-test splits, feature pipelines, and three error measures. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface, the Poisson distribution from SciPy, and the scikit-learn tools for constant, linear, and Poisson regression, train-test splits, feature pipelines, and three error measures. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import poisson
+from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyRegressor
+from sklearn.linear_model import LinearRegression, PoissonRegressor
+from sklearn.metrics import mean_absolute_error, mean_poisson_deviance, mean_squared_error
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, KBinsDiscretizer, OneHotEncoder, StandardScaler
+```
+
+###
+
+**scikit-learn** fits Poisson, gamma, and Tweedie regressions as well as linear ones, with the same make, fit, and predict interface. **[statsmodels](https://www.statsmodels.org/)** is the usual alternative when you want every GLM family together with standard errors.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `glms` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the glms repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+glms $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's worked example comes from the **scikit-learn** documentation, which fits the same French insurance data with linear and Poisson regression. The book's notebook downloads the data from [OpenML](https://www.openml.org/d/41214), a public library of machine learning datasets.
+
+## Poisson regression
+
+This section explores how often French drivers make insurance claims and fits a Poisson regression of their claim rate on their bonus-malus score.
+
+### Exercise 1
+
+Download `claims.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/glms/data/claims.csv` and save it as `data/claims.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-1
+#| echo: false
+learnr2::question(
+  "Download claims.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/glms/data/claims.csv and save it as data/claims.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+glms $ ls data
+claims.csv
+```
+
+###
+
+`claims.csv` is a random sample of 20,000 of the 678,013 car insurance policies in the chapter's data, which come from a private French insurer around 2011 to 2013. The full file is about 36 MB, so the tutorial ships a sample, and its numbers differ a little from the book's.
+
+### Exercise 2
+
+Add a chunk that reads `data/claims.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/claims.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-2-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv")
+print(claims.shape)
+claims.head()
+```
+
+###
+
+The goal is to predict the expected number of insurance claims per year following car accidents. Each of the 20,000 rows is one policy, with its number of claims, `ClaimNb`, its `Exposure` in years, and nine features of the car, the driver, and the place.
+
+### Exercise 3
+
+Change the code to count how many policies made each number of claims. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-3
+#| echo: false
+learnr2::question(
+  "Change the code to count how many policies made each number of claims. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-3-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv")
+claims["ClaimNb"].value_counts()
+```
+
+###
+
+19,008 of the 20,000 policies, 95%, made no claim at all, and only 58 made more than one. A count that is almost always 0 and never negative is a poor fit for linear regression, which assumes a bell-shaped spread around any mean, negative values included.
+
+### Exercise 4
+
+Change the code to compare the share of policies with each number of claims to the probabilities of a Poisson distribution with the same mean. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-4
+#| echo: false
+learnr2::question(
+  "Change the code to compare the share of policies with each number of claims to the probabilities of a Poisson distribution with the same mean. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-4-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv")
+mean_claims = claims["ClaimNb"].mean()
+print("Mean claims per policy:", mean_claims)
+shares = claims["ClaimNb"].value_counts(normalize=True).sort_index()
+pd.DataFrame({"observed": shares, "poisson": poisson.pmf(shares.index, mean_claims)}).round(4)
+```
+
+###
+
+The *Poisson distribution* gives the probability of every count, 0, 1, 2, and so on, from one number, its mean. With a mean of 0.053 it predicts that 94.84% of policies make no claim, close to the 95.04% observed, but policies with two claims are twice as common as it predicts, a hint that some policies are riskier than others.
+
+### Exercise 5
+
+Add a column, `Frequency`, that divides each policy's claims by its exposure. Show summary statistics of `Exposure` and `Frequency`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-5
+#| echo: false
+learnr2::question(
+  "Add a column, Frequency, that divides each policy's claims by its exposure. Show summary statistics of Exposure and Frequency. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-5-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+claims[["Exposure", "Frequency"]].describe().round(3)
+```
+
+###
+
+The target is the frequency of claims, which is the number of claims per policy divided by the exposure (i.e., the duration of the policy in years). The average exposure is only 0.527 years, and the highest frequency is 366 claims per year.
+
+### Exercise 6
+
+Change the code to show the five policies with the highest claim frequency, with their claims, exposure, and frequency. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-6
+#| echo: false
+learnr2::question(
+  "Change the code to show the five policies with the highest claim frequency, with their claims, exposure, and frequency. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-6-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+claims.nlargest(5, "Frequency")[["IDpol", "ClaimNb", "Exposure", "Frequency"]]
+```
+
+###
+
+The two highest frequencies, 366 claims per year, come from policies observed for a single day that happened to have one claim. A policy observed for one day says much less about a driver than one observed for a year, so every average and every model below weights each policy by its exposure.
+
+### Exercise 7
+
+Change the code to print two averages: the plain mean of `Frequency`, and the total number of claims divided by the total exposure. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-7
+#| echo: false
+learnr2::question(
+  "Change the code to print two averages: the plain mean of Frequency, and the total number of claims divided by the total exposure. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-7-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+print("Mean of Frequency:", claims["Frequency"].mean().round(3))
+print("Claims per year of exposure:", (claims["ClaimNb"].sum() / claims["Exposure"].sum()).round(3))
+```
+
+###
+
+The average frequency of claims is 10%. The plain mean, 0.234, is more than twice that, because a few short policies with huge frequencies pull it up, while the exposure-weighted average of 0.101 matches the book.
+
+### Exercise 8
+
+Group the policies by bonus-malus score, in groups of 10 points from 50 to 120 and one group for 120 and above. For each group, show the number of policies, mean score, total exposure, total claims, and claims per year of exposure. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-8
+#| echo: false
+learnr2::question(
+  "Group the policies by bonus-malus score, in groups of 10 points from 50 to 120 and one group for 120 and above. For each group, show the number of policies, mean score, total exposure, total claims, and claims per year of exposure. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-8-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+groups = (
+    claims.assign(group=pd.cut(claims["BonusMalus"], [50, 60, 70, 80, 90, 100, 110, 120, 350], right=False))
+    .groupby("group", observed=True)
+    .agg(policies=("ClaimNb", "size"), bonus_malus=("BonusMalus", "mean"),
+         exposure=("Exposure", "sum"), claims=("ClaimNb", "sum"))
+    .assign(frequency=lambda d: d["claims"] / d["exposure"])
+)
+groups.round(3)
+```
+
+###
+
+A French driver starts at a bonus-malus score of 100, which falls toward a floor of 50 after claim-free years and rises above 100 after claims. The lowest group, almost all at the floor of 50, makes 0.081 claims per year of exposure, and the group from 100 to 110 makes 0.374, more than four times as many.
+
+### Exercise 9
+
+Fit a linear regression of `Frequency` on bonus-malus score, weighting each policy by its exposure. Print the intercept and slope, and show the predicted frequency at scores of 50, 100, and 150. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-9
+#| echo: false
+learnr2::question(
+  "Fit a linear regression of Frequency on bonus-malus score, weighting each policy by its exposure. Print the intercept and slope, and show the predicted frequency at scores of 50, 100, and 150. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-9-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+X = claims[["BonusMalus"]]
+linear = LinearRegression().fit(X, claims["Frequency"], sample_weight=claims["Exposure"])
+print("Linear: intercept", linear.intercept_.round(4), "slope", linear.coef_[0].round(4))
+scores = pd.DataFrame({"BonusMalus": [50, 100, 150]})
+scores.assign(linear=linear.predict(scores)).round(3)
+```
+
+###
+
+The line adds 0.03 claims per year for every 10 points of score, the same amount at every level. So its prediction climbs in equal steps, from 0.077 at a score of 50 to 0.227 at 100 and 0.377 at 150.
+
+### Exercise 10
+
+Add a Poisson regression of `Frequency` on bonus-malus score, with no penalty, weighting each policy by its exposure. Print its intercept and slope, and add its predictions to the table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-10
+#| echo: false
+learnr2::question(
+  "Add a Poisson regression of Frequency on bonus-malus score, with no penalty, weighting each policy by its exposure. Print its intercept and slope, and add its predictions to the table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-10-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+X = claims[["BonusMalus"]]
+linear = LinearRegression().fit(X, claims["Frequency"], sample_weight=claims["Exposure"])
+glm = PoissonRegressor(alpha=0).fit(X, claims["Frequency"], sample_weight=claims["Exposure"])
+print("Linear: intercept", linear.intercept_.round(4), "slope", linear.coef_[0].round(4))
+print("Poisson: intercept", glm.intercept_.round(4), "slope", glm.coef_[0].round(4))
+scores = pd.DataFrame({"BonusMalus": [50, 100, 150]})
+scores.assign(linear=linear.predict(scores), poisson=glm.predict(scores)).round(3)
+```
+
+###
+
+Poisson regression models the logarithm of the expected frequency as a straight line, so its *link function* is the log, and its prediction is the exponential of the weighted sum. A slope of 0.0216 on the log scale multiplies the claim rate by 1.24 for every 10 points, so the rate can never fall below zero.
+
+### Exercise 11
+
+In your own words, what is a link function?
+
+```{r}
+#| label: poisson-regression-11
+#| echo: false
+learnr2::question(
+  "In your own words, what is a link function?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A link function connects the mean of the output to the weighted sum of the inputs. Poisson regression uses the log link, so the log of the expected claim rate is a straight line in the inputs and the rate itself is always positive.
+
+###
+
+Linear regression is the GLM whose link is the identity, and binary logistic regression is the one whose link is the logit, the log of the odds. However, we are free to use other kinds of link function.
+
+### Exercise 12
+
+Change the code to plot each group's claims per year of exposure against its mean score, with the linear and Poisson predictions drawn as curves across scores from 50 to 140. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: poisson-regression-12
+#| echo: false
+learnr2::question(
+  "Change the code to plot each group's claims per year of exposure against its mean score, with the linear and Poisson predictions drawn as curves across scores from 50 to 140. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-12-answer
+#| echo: true
+#| fig-alt: "Scatter plot of claims per year of exposure against mean bonus-malus score for eight groups of policies, with a straight linear fit and an upward-bending Poisson fit. The points stay between 0.08 and 0.15 up to a score of 100, then jump to between 0.33 and 0.39."
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+groups = (
+    claims.assign(group=pd.cut(claims["BonusMalus"], [50, 60, 70, 80, 90, 100, 110, 120, 350], right=False))
+    .groupby("group", observed=True)
+    .agg(bonus_malus=("BonusMalus", "mean"), exposure=("Exposure", "sum"), claims=("ClaimNb", "sum"))
+    .assign(frequency=lambda d: d["claims"] / d["exposure"])
+)
+X = claims[["BonusMalus"]]
+linear = LinearRegression().fit(X, claims["Frequency"], sample_weight=claims["Exposure"])
+glm = PoissonRegressor(alpha=0).fit(X, claims["Frequency"], sample_weight=claims["Exposure"])
+grid = pd.DataFrame({"BonusMalus": np.linspace(50, 140, 91)})
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.scatter(groups["bonus_malus"], groups["frequency"], color="black", label="observed")
+ax.plot(grid["BonusMalus"], linear.predict(grid), label="linear")
+ax.plot(grid["BonusMalus"], glm.predict(grid), label="poisson")
+ax.legend()
+plt.show()
+```
+
+###
+
+Both fits sit close to the points below a score of 100, where most of the exposure is. Above 100 the observed rates jump to between 0.33 and 0.39, which the straight line cannot follow, and the Poisson curve bends upward toward them.
+
+### Exercise 13
+
+Finish the plot. Size each point by its group's exposure, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: poisson-regression-13
+#| echo: false
+learnr2::question(
+  "Finish the plot. Size each point by its group's exposure, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: poisson-regression-13-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of claims per year of exposure against mean bonus-malus score for eight groups of policies, each point sized by its exposure, with a straight linear fit and an upward-bending Poisson fit. The largest point, at the floor score of 50, sits near 0.08, the rates jump to between 0.33 and 0.39 above 100, and the subtitle says that claim rates jump above a score of 100 and the Poisson curve bends up toward them."
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+groups = (
+    claims.assign(group=pd.cut(claims["BonusMalus"], [50, 60, 70, 80, 90, 100, 110, 120, 350], right=False))
+    .groupby("group", observed=True)
+    .agg(bonus_malus=("BonusMalus", "mean"), exposure=("Exposure", "sum"), claims=("ClaimNb", "sum"))
+    .assign(frequency=lambda d: d["claims"] / d["exposure"])
+)
+X = claims[["BonusMalus"]]
+linear = LinearRegression().fit(X, claims["Frequency"], sample_weight=claims["Exposure"])
+glm = PoissonRegressor(alpha=0).fit(X, claims["Frequency"], sample_weight=claims["Exposure"])
+grid = pd.DataFrame({"BonusMalus": np.linspace(50, 140, 91)})
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.scatter(groups["bonus_malus"], groups["frequency"], s=4 * np.sqrt(groups["exposure"]),
+           color="black", alpha=0.6, label="Observed, sized by exposure")
+ax.plot(grid["BonusMalus"], linear.predict(grid), label="Linear regression")
+ax.plot(grid["BonusMalus"], glm.predict(grid), label="Poisson regression")
+fig.suptitle("Claim Frequency by Bonus-Malus Score for 20,000 Policies", fontweight="bold")
+ax.set_title("Claim rates jump above a score of 100, and the Poisson curve bends up toward them",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Bonus-malus score (100 at the start, 50 at best)")
+ax.set_ylabel("Claims per year of exposure")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: French motor claims, freMTPL2freq (CASdatasets), sample of 20,000 policies",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Sizing the points by exposure shows how much the lowest group dominates the data, with 7,762 of the 10,538 years of exposure. The few policies with high scores carry little weight in either fit, so neither curve follows the jump at 100 closely.
+
+### Exercise 14
+
+Describe what this graphic shows.
+
+```{r}
+#| label: poisson-regression-14
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the claims per year of exposure for eight groups of policies against their bonus-malus score, with a linear and a Poisson regression fitted to all 20,000 policies. The claim rate rises with the score and jumps above 100, and the Poisson curve bends up toward those high rates while the straight line does not.
+
+###
+
+GLMs can be fit using similar methods to those that we used to fit logistic regression. The Poisson model's negative log likelihood is convex, so the fit has a single best answer, whatever the starting point.
+
+### Exercise 15
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Poisson regression of claim frequency
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: poisson-regression-15
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add Poisson regression of claim frequency\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+glms $ git log --oneline -3
+5c1e8a2 Add Poisson regression of claim frequency
+9d03b47 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Poisson regression is not only for insurance. Biologists use it for counts of cases of a disease in a place, and for the number of sequencing reads that land at a spot in a genome.
+
+## Predicting insurance claims
+
+This section fits a constant, a linear, and a Poisson model to the same features of the policies, and compares them on policies the models never saw.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd` that reads `data/claims.csv` and adds the `Frequency` column. Put 33% of the policies in a test set, `test`, with seed 0, and the rest in `train`. Show the number of policies and claims in each. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: predicting-insurance-claims-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that reads data/claims.csv and adds the Frequency column. Put 33% of the policies in a test set, test, with seed 0, and the rest in train. Show the number of policies and claims in each. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-1-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+train, test = train_test_split(claims, test_size=0.33, random_state=0)
+pd.DataFrame({"policies": [len(train), len(test)],
+              "claims": [train["ClaimNb"].sum(), test["ClaimNb"].sum()]},
+             index=["train", "test"])
+```
+
+###
+
+The test set holds 6,600 policies with only 341 claims among them. Any comparison of models on it rests on those few hundred claims, so small differences between models may not hold up on other data.
+
+### Exercise 2
+
+Turn the nine features into numbers a linear model can use: standardize bonus-malus, cut car age and driver age into 10 groups of about equal size each, take the log of density and standardize it, and one-hot encode the five categorical features. Call the transformer `features` and print the shape of the transformed training set. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: predicting-insurance-claims-2
+#| echo: false
+learnr2::question(
+  "Turn the nine features into numbers a linear model can use: standardize bonus-malus, cut car age and driver age into 10 groups of about equal size each, take the log of density and standardize it, and one-hot encode the five categorical features. Call the transformer features and print the shape of the transformed training set. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-2-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+train, test = train_test_split(claims, test_size=0.33, random_state=0)
+features = ColumnTransformer([
+    ("bonus_malus", StandardScaler(), ["BonusMalus"]),
+    ("ages", KBinsDiscretizer(n_bins=10), ["VehAge", "DrivAge"]),
+    ("density", make_pipeline(FunctionTransformer(np.log), StandardScaler()), ["Density"]),
+    ("categories", OneHotEncoder(), ["VehBrand", "VehPower", "VehGas", "Region", "Area"]),
+])
+X_train = features.fit_transform(train)
+X_test = features.transform(test)
+print(X_train.shape)
+```
+
+###
+
+A simple approach is to use linear regression, combined with some simple feature engineering (binning the continuous values, and one-hot encoding the categoricals). The nine features become 75 columns, mostly 0s and 1s, one for each age group, brand, power level, fuel, region, and area.
+
+### Exercise 3
+
+Fit a constant model that predicts the training set's exposure-weighted average frequency for every policy. Keep it in a dictionary of models named `models`. For each model, show its lowest and highest prediction on the test set, its number of negative predictions, and its predicted total claims. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: predicting-insurance-claims-3
+#| echo: false
+learnr2::question(
+  "Fit a constant model that predicts the training set's exposure-weighted average frequency for every policy. Keep it in a dictionary of models named models. For each model, show its lowest and highest prediction on the test set, its number of negative predictions, and its predicted total claims. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-3-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+train, test = train_test_split(claims, test_size=0.33, random_state=0)
+features = ColumnTransformer([
+    ("bonus_malus", StandardScaler(), ["BonusMalus"]),
+    ("ages", KBinsDiscretizer(n_bins=10), ["VehAge", "DrivAge"]),
+    ("density", make_pipeline(FunctionTransformer(np.log), StandardScaler()), ["Density"]),
+    ("categories", OneHotEncoder(), ["VehBrand", "VehPower", "VehGas", "Region", "Area"]),
+])
+X_train = features.fit_transform(train)
+X_test = features.transform(test)
+fit_args = {"X": X_train, "y": train["Frequency"], "sample_weight": train["Exposure"]}
+models = {"constant": DummyRegressor().fit(**fit_args)}
+predictions = pd.DataFrame({name: model.predict(X_test) for name, model in models.items()})
+pd.DataFrame({
+    "lowest": predictions.min(),
+    "highest": predictions.max(),
+    "negative": (predictions < 0).sum(),
+    "total_claims": predictions.mul(test["Exposure"].to_numpy(), axis=0).sum(),
+}).round(3)
+```
+
+###
+
+The average frequency of claims is 10%. This can be converted into a dummy model, which always predicts this constant.
+
+### Exercise 4
+
+Add a linear regression, fit to the same features and weighted by exposure, to `models`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: predicting-insurance-claims-4
+#| echo: false
+learnr2::question(
+  "Add a linear regression, fit to the same features and weighted by exposure, to models. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-4-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+train, test = train_test_split(claims, test_size=0.33, random_state=0)
+features = ColumnTransformer([
+    ("bonus_malus", StandardScaler(), ["BonusMalus"]),
+    ("ages", KBinsDiscretizer(n_bins=10), ["VehAge", "DrivAge"]),
+    ("density", make_pipeline(FunctionTransformer(np.log), StandardScaler()), ["Density"]),
+    ("categories", OneHotEncoder(), ["VehBrand", "VehPower", "VehGas", "Region", "Area"]),
+])
+X_train = features.fit_transform(train)
+X_test = features.transform(test)
+fit_args = {"X": X_train, "y": train["Frequency"], "sample_weight": train["Exposure"]}
+models = {
+    "constant": DummyRegressor().fit(**fit_args),
+    "linear": LinearRegression().fit(**fit_args),
+}
+predictions = pd.DataFrame({name: model.predict(X_test) for name, model in models.items()})
+pd.DataFrame({
+    "lowest": predictions.min(),
+    "highest": predictions.max(),
+    "negative": (predictions < 0).sum(),
+    "total_claims": predictions.mul(test["Exposure"].to_numpy(), axis=0).sum(),
+}).round(3)
+```
+
+###
+
+The linear model predicts a negative claim frequency for 275 of the 6,600 test policies, as low as -0.08 claims per year. In particular, it can predict negative outcomes, and fails to capture the long tail.
+
+### Exercise 5
+
+Add a Poisson regression, with no penalty, fit to the same features and weighted by exposure, to `models`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: predicting-insurance-claims-5
+#| echo: false
+learnr2::question(
+  "Add a Poisson regression, with no penalty, fit to the same features and weighted by exposure, to models. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-5-answer
+#| echo: true
+claims = pd.read_csv("data/claims.csv").assign(Frequency=lambda d: d["ClaimNb"] / d["Exposure"])
+train, test = train_test_split(claims, test_size=0.33, random_state=0)
+features = ColumnTransformer([
+    ("bonus_malus", StandardScaler(), ["BonusMalus"]),
+    ("ages", KBinsDiscretizer(n_bins=10), ["VehAge", "DrivAge"]),
+    ("density", make_pipeline(FunctionTransformer(np.log), StandardScaler()), ["Density"]),
+    ("categories", OneHotEncoder(), ["VehBrand", "VehPower", "VehGas", "Region", "Area"]),
+])
+X_train = features.fit_transform(train)
+X_test = features.transform(test)
+fit_args = {"X": X_train, "y": train["Frequency"], "sample_weight": train["Exposure"]}
+models = {
+    "constant": DummyRegressor().fit(**fit_args),
+    "linear": LinearRegression().fit(**fit_args),
+    "poisson": PoissonRegressor(alpha=0).fit(**fit_args),
+}
+predictions = pd.DataFrame({name: model.predict(X_test) for name, model in models.items()})
+pd.DataFrame({
+    "lowest": predictions.min(),
+    "highest": predictions.max(),
+    "negative": (predictions < 0).sum(),
+    "total_claims": predictions.mul(test["Exposure"].to_numpy(), axis=0).sum(),
+}).round(3)
+```
+
+###
+
+We can do better using Poisson regression, using the same features but a log link function. Its predictions run from 0.01 to 3.011 claims per year, never below zero, and all three models predict between 359 and 364 claims in a test set that had 341.
+
+### Exercise 6
+
+Start a new chunk that shows each model's mean squared error, mean absolute error, and mean Poisson deviance on the test set, weighting each policy by its exposure. For the deviance, leave out policies whose prediction is not positive. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: predicting-insurance-claims-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk that shows each model's mean squared error, mean absolute error, and mean Poisson deviance on the test set, weighting each policy by its exposure. For the deviance, leave out policies whose prediction is not positive. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-6-answer
+#| echo: true
+rows = []
+for name, model in models.items():
+    pred = model.predict(X_test)
+    positive = pred > 0
+    rows.append({
+        "model": name,
+        "mse": mean_squared_error(test["Frequency"], pred, sample_weight=test["Exposure"]),
+        "mae": mean_absolute_error(test["Frequency"], pred, sample_weight=test["Exposure"]),
+        "deviance": mean_poisson_deviance(test["Frequency"][positive], pred[positive],
+                                          sample_weight=test["Exposure"][positive]),
+    })
+pd.DataFrame(rows).round(4)
+```
+
+###
+
+By mean squared error the linear model wins, with 0.4086 against 0.4109 for the Poisson model, even though it predicts impossible negative rates. The *deviance* measures how much worse a model's log likelihood is than that of a model that fits every test policy perfectly, and by it the Poisson model is best, at 0.5654 against 0.5750 for the linear model.
+
+### Exercise 7
+
+Change the code to make a calibration table for the linear and Poisson models. For each model, sort the test policies by predicted frequency, split them into ten groups of equal size, and show each group's exposure-weighted mean prediction and its observed claims per year of exposure. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: predicting-insurance-claims-7
+#| echo: false
+learnr2::question(
+  "Change the code to make a calibration table for the linear and Poisson models. For each model, sort the test policies by predicted frequency, split them into ten groups of equal size, and show each group's exposure-weighted mean prediction and its observed claims per year of exposure. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-7-answer
+#| echo: true
+tables = []
+for name in ["linear", "poisson"]:
+    tenths = (
+        test.assign(pred=models[name].predict(X_test))
+        .sort_values("pred")
+        .assign(tenth=np.arange(len(test)) * 10 // len(test) + 1,
+                weighted=lambda d: d["pred"] * d["Exposure"])
+        .groupby("tenth")[["weighted", "ClaimNb", "Exposure"]].sum()
+    )
+    tables.append(pd.DataFrame({
+        "model": name,
+        "predicted": tenths["weighted"] / tenths["Exposure"],
+        "observed": tenths["ClaimNb"] / tenths["Exposure"],
+    }))
+calibration = pd.concat(tables).reset_index()
+calibration.pivot(index="tenth", columns="model", values=["predicted", "observed"]).round(3)
+```
+
+###
+
+We can also compute a calibration plot, which plots the actual frequency vs the predicted frequency. The linear model's lowest tenth predicts -0.002 claims per year where 0.047 were observed, while the Poisson model's lowest tenth predicts 0.031 against 0.062.
+
+### Exercise 8
+
+Change the code to plot observed against predicted claim frequency, one line of ten points for each model, with a dashed diagonal where the two are equal. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: predicting-insurance-claims-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot observed against predicted claim frequency, one line of ten points for each model, with a dashed diagonal where the two are equal. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-8-answer
+#| echo: true
+#| fig-alt: "Line chart of observed against predicted claim frequency for ten groups of test policies, one line for the linear model and one for the Poisson model, with a dashed diagonal. The linear model's lowest point sits at a predicted frequency just below zero, and both lines rise with the diagonal."
+tables = []
+for name in ["linear", "poisson"]:
+    tenths = (
+        test.assign(pred=models[name].predict(X_test))
+        .sort_values("pred")
+        .assign(tenth=np.arange(len(test)) * 10 // len(test) + 1,
+                weighted=lambda d: d["pred"] * d["Exposure"])
+        .groupby("tenth")[["weighted", "ClaimNb", "Exposure"]].sum()
+    )
+    tables.append(pd.DataFrame({
+        "model": name,
+        "predicted": tenths["weighted"] / tenths["Exposure"],
+        "observed": tenths["ClaimNb"] / tenths["Exposure"],
+    }))
+calibration = pd.concat(tables).reset_index()
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for name, group in calibration.groupby("model"):
+    ax.plot(group["predicted"], group["observed"], marker="o", label=name)
+ax.plot([0, 0.4], [0, 0.4], color="gray", linestyle="--")
+ax.legend()
+plt.show()
+```
+
+###
+
+A perfectly calibrated model would put every point on the dashed line. The linear model's points at the low end sit far above it, because it predicts almost no claims for policies that still make about 0.05 per year.
+
+### Exercise 9
+
+Finish the plot. Add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: predicting-insurance-claims-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: predicting-insurance-claims-9-answer
+#| echo: true
+#| fig-alt: "Finished line chart of observed against predicted claims per year of exposure for ten groups of test policies, one line for linear regression and one for Poisson regression, with a dashed diagonal for perfect calibration. The linear model's lowest groups are predicted at about zero claims but observed near 0.05, and the subtitle says that the linear model predicts about zero claims for its safest tenth, which in fact makes 0.05 a year."
+tables = []
+for name in ["linear", "poisson"]:
+    tenths = (
+        test.assign(pred=models[name].predict(X_test))
+        .sort_values("pred")
+        .assign(tenth=np.arange(len(test)) * 10 // len(test) + 1,
+                weighted=lambda d: d["pred"] * d["Exposure"])
+        .groupby("tenth")[["weighted", "ClaimNb", "Exposure"]].sum()
+    )
+    tables.append(pd.DataFrame({
+        "model": name,
+        "predicted": tenths["weighted"] / tenths["Exposure"],
+        "observed": tenths["ClaimNb"] / tenths["Exposure"],
+    }))
+calibration = pd.concat(tables).reset_index()
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name, group in calibration.groupby("model"):
+    ax.plot(group["predicted"], group["observed"], marker="o", label=f"{name.title()} regression")
+ax.plot([0, 0.4], [0, 0.4], color="gray", linestyle="--", label="Perfect calibration")
+fig.suptitle("Observed by Predicted Claim Frequency, Ten Groups of Test Policies", fontweight="bold")
+ax.set_title("The linear model predicts about zero claims for its safest tenth, which makes 0.05 a year",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Predicted claims per year of exposure")
+ax.set_ylabel("Observed claims per year of exposure")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: French motor claims, freMTPL2freq (CASdatasets), 6,600 test policies",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The ridge model is miscalibrated in the low frequency regime. Our linear model, fit without the book's tiny ridge penalty, shows the same fault, and both models predict too many claims for the riskiest tenth.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: predicting-insurance-claims-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot sorts the 6,600 test policies into ten groups by each model's prediction and plots the observed claim rate of each group against the predicted one, with a dashed line where they are equal. The linear model predicts about zero claims for its safest groups, which in fact make about 0.05 claims a year, while the Poisson model's predictions stay positive.
+
+###
+
+To compute this, we bin the predictions into intervals, and then count the empirical frequency of claims for all examples whose predicted frequency falls into that bin. With only 341 claims in the test set, each group's observed rate rests on a few dozen claims, so the points wobble around the diagonal.
+
+## Summary
+
+This tutorial covered [Chapter 12: Generalized Linear Models](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=445) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **SciPy** to explore French car insurance claims, **scikit-learn** to fit constant, linear, and Poisson regressions to them, and **Matplotlib** to plot the results.
+
+For more, see the **scikit-learn** user guide on [generalized linear models](https://scikit-learn.org/stable/modules/linear_model.html#generalized-linear-models), and the actuaries' own [case study of the French motor claims data](https://doi.org/10.2139/ssrn.3164764) by Alexander Noll, Robert Salzmann, and Mario V. Wüthrich.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `glms` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your glms repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/glms/blob/main/work.qmd
+```
+
+###
+
+Your page fits two GLMs, a linear and a Poisson regression, that share the same features and differ only in the distribution of the output and the link function. Only the Poisson model respects the fact that a count of claims can never be negative.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/glms/work.html
+```
+
+###
+
+The chapter's other example GLM is binomial regression, for the number of successes in a known number of trials. Binary logistic regression is the case with a single trial.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "glms")
+```

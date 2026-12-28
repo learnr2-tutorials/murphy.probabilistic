@@ -1,0 +1,1082 @@
+---
+title: "Neural Networks for Images"
+subtitle: "Finding edges in a photo with convolution, and training a small convolutional network on handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 14
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+from scipy.signal import correlate2d
+from sklearn.datasets import load_digits, load_sample_image
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 14: Neural Networks for Images](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=497) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[NumPy](https://numpy.org/doc/stable/)** and **[SciPy](https://docs.scipy.org/doc/scipy/)** to find edges in a photo by convolution, **[PyTorch](https://pytorch.org/docs/stable/)** to train a small convolutional network on handwritten digits, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `neural-nets-images`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Neural Networks for Images"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named neural-nets-images. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Neural Networks for Images\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A multilayer perceptron needs separate weights for every pixel, which makes it huge for large images, and a pattern it learns in one corner of an image means nothing to it in another. To solve these problems, we will use convolutional neural networks (CNNs), in which we replace matrix multiplication with a convolution operation.
+
+### Exercise 2
+
+Install **PyTorch** in the Python environment you use for this course. Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface, **PyTorch** and its neural network module, the 2d cross-correlation from **SciPy**, and the **scikit-learn** tools for the bundled digits and sample photos, train-test splits, and the multilayer perceptron. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Install PyTorch in the Python environment you use for this course. Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface, PyTorch and its neural network module, the 2d cross-correlation from SciPy, and the scikit-learn tools for the bundled digits and sample photos, train-test splits, and the multilayer perceptron. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import torch
+from torch import nn
+from scipy.signal import correlate2d
+from sklearn.datasets import load_digits, load_sample_image
+from sklearn.model_selection import train_test_split
+from sklearn.neural_network import MLPClassifier
+```
+
+###
+
+**PyTorch** builds a network from layers, computes its gradients by automatic differentiation, and runs on a GPU when one is present, though everything here is small enough for a CPU. **[JAX](https://docs.jax.dev/)** and **[TensorFlow](https://www.tensorflow.org/)** do the same jobs, and the book's notebooks use all three.
+
+## Convolution and pooling
+
+This section works the chapter's small convolution examples by hand, then convolves a photo with edge filters and pools the result.
+
+### Exercise 1
+
+Add a chunk that convolves the vector 1, 2, 3, 4 with the filter 5, 6, 7, keeping every position where the two overlap. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that convolves the vector 1, 2, 3, 4 with the filter 5, 6, 7, keeping every position where the two overlap. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-1-answer
+#| echo: true
+np.convolve([1, 2, 3, 4], [5, 6, 7])
+```
+
+###
+
+These are the chapter's own numbers: convolution flips the filter to 7, 6, 5 and drags it along the vector, so the first output is 5 times 1 and the third is 7 times 1 plus 6 times 2 plus 5 times 3, or 34. A filter of 3 values over a vector of 4 gives 6 outputs when every partial overlap counts.
+
+### Exercise 2
+
+Change the code to also compute the cross-correlation of the same vector and filter, which slides the filter along without flipping it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-2
+#| echo: false
+learnr2::question(
+  "Change the code to also compute the cross-correlation of the same vector and filter, which slides the filter along without flipping it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-2-answer
+#| echo: true
+print("Convolution:", np.convolve([1, 2, 3, 4], [5, 6, 7]))
+print("Cross-correlation:", np.correlate([1, 2, 3, 4], [5, 6, 7], mode="full"))
+```
+
+###
+
+Without the flip the first output is 7 times 1, not 5 times 1, so the two results differ. Deep learning libraries compute cross-correlation but still call it convolution, as this tutorial does from here on.
+
+### Exercise 3
+
+Change the code to cross-correlate the 3 by 3 image of the numbers 0 to 8 with the 2 by 2 filter of 0, 1 in its first row and 2, 3 in its second, keeping only positions where the filter fits inside the image. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-3
+#| echo: false
+learnr2::question(
+  "Change the code to cross-correlate the 3 by 3 image of the numbers 0 to 8 with the 2 by 2 filter of 0, 1 in its first row and 2, 3 in its second, keeping only positions where the filter fits inside the image. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-3-answer
+#| echo: true
+image = np.arange(9).reshape(3, 3)
+kernel = np.array([[0, 1], [2, 3]])
+print(image)
+correlate2d(image, kernel, mode="valid")
+```
+
+###
+
+The top left output, 19, is 0 times 0 plus 1 times 1 plus 2 times 3 plus 3 times 4, the filter laid over the top left 2 by 2 patch. A 2 by 2 filter fits in 2 by 2 positions of a 3 by 3 image, which is called *valid* convolution, since the filter never slides off the edge.
+
+### Exercise 4
+
+Start a new chunk that loads the sample photo `china.jpg` that comes with **scikit-learn**. Print its shape, its data type, and its smallest and largest pixel values. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the sample photo china.jpg that comes with scikit-learn. Print its shape, its data type, and its smallest and largest pixel values. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-4-answer
+#| echo: true
+photo = load_sample_image("china.jpg")
+print(photo.shape, photo.dtype)
+print(photo.min(), photo.max())
+```
+
+###
+
+The photo, a pagoda at the Summer Palace in Beijing, is 427 pixels tall and 640 wide, with 3 color channels, red, green, and blue. Each value is a whole number from 0 to 255, which is why its type is an unsigned 8-bit integer.
+
+### Exercise 5
+
+Change the code to turn the photo into a grayscale image, `gray`, by averaging the three channels and rescaling to run from 0 to 1. Print its shape and mean. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-5
+#| echo: false
+learnr2::question(
+  "Change the code to turn the photo into a grayscale image, gray, by averaging the three channels and rescaling to run from 0 to 1. Print its shape and mean. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-5-answer
+#| echo: true
+gray = load_sample_image("china.jpg").mean(axis=2) / 255
+print(gray.shape)
+print(gray.mean().round(3))
+```
+
+###
+
+The grayscale image has one channel, so it is a plain 427 by 640 table of numbers, with a mean brightness of 0.564. In general, the input will have multiple channels (e.g., RGB, or hyper-spectral bands for satellite images).
+
+### Exercise 6
+
+Change the code to cross-correlate `gray` with this vertical-edge filter, the Sobel filter: rows of 1, 0, -1, then 2, 0, -2, then 1, 0, -1. Print the shape of the output when the filter must fit inside the image, and when the image is padded with zeros to keep its size. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-6
+#| echo: false
+learnr2::question(
+  "Change the code to cross-correlate gray with this vertical-edge filter, the Sobel filter: rows of 1, 0, -1, then 2, 0, -2, then 1, 0, -1. Print the shape of the output when the filter must fit inside the image, and when the image is padded with zeros to keep its size. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-6-answer
+#| echo: true
+gray = load_sample_image("china.jpg").mean(axis=2) / 255
+vertical = np.array([[1, 0, -1], [2, 0, -2], [1, 0, -1]])
+print("Valid:", correlate2d(gray, vertical, mode="valid").shape)
+print("Same:", correlate2d(gray, vertical, mode="same").shape)
+```
+
+###
+
+A 3 by 3 filter loses one row or column at each edge, so the valid output is 425 by 638. Adding a border of zeros around the image, called *zero-padding*, keeps the output the same size as the input, which is called *same* convolution.
+
+### Exercise 7
+
+Change the code to also cross-correlate `gray` with the horizontal-edge filter, the transpose of the vertical one. For each filter, keeping only valid positions, show the largest absolute response and the share of positions whose absolute response is below 0.1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-7
+#| echo: false
+learnr2::question(
+  "Change the code to also cross-correlate gray with the horizontal-edge filter, the transpose of the vertical one. For each filter, keeping only valid positions, show the largest absolute response and the share of positions whose absolute response is below 0.1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-7-answer
+#| echo: true
+gray = load_sample_image("china.jpg").mean(axis=2) / 255
+vertical = np.array([[1, 0, -1], [2, 0, -2], [1, 0, -1]])
+edges = {name: np.abs(correlate2d(gray, kernel, mode="valid"))
+         for name, kernel in {"vertical": vertical, "horizontal": vertical.T}.items()}
+pd.DataFrame({
+    "largest": {name: e.max() for name, e in edges.items()},
+    "share_below_0.1": {name: (e < 0.1).mean() for name, e in edges.items()},
+}).round(3)
+```
+
+###
+
+The filter adds the pixels on one side and subtracts those on the other, so it gives almost nothing on flat sky and water and a lot where brightness changes sharply. About 60% of positions respond below 0.1 to the vertical filter, and the largest responses, near 3.6, sit on the sharpest edges.
+
+### Exercise 8
+
+Change the code to max pool the absolute vertical-edge response: split it into 2 by 2 blocks, dropping any odd last row or column, and keep the largest value in each block. Print the pooled shape and the share of pooled values below 0.1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-8
+#| echo: false
+learnr2::question(
+  "Change the code to max pool the absolute vertical-edge response: split it into 2 by 2 blocks, dropping any odd last row or column, and keep the largest value in each block. Print the pooled shape and the share of pooled values below 0.1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-8-answer
+#| echo: true
+gray = load_sample_image("china.jpg").mean(axis=2) / 255
+vertical = np.array([[1, 0, -1], [2, 0, -2], [1, 0, -1]])
+edges = np.abs(correlate2d(gray, vertical, mode="valid"))
+rows, cols = edges.shape[0] // 2, edges.shape[1] // 2
+pooled = edges[:2 * rows, :2 * cols].reshape(rows, 2, cols, 2).max(axis=(1, 3))
+print(pooled.shape)
+print("Share below 0.1:", (pooled < 0.1).mean().round(3))
+```
+
+###
+
+*Max pooling* keeps only the largest value in each small block, so the output barely changes when a feature moves a pixel or two. The pooled map has a quarter as many values, 212 by 319, and a smaller share of them, 47%, is near zero, because an edge anywhere in a block now lights up the whole block.
+
+### Exercise 9
+
+In your own words, what is convolution, as a convolutional network uses it?
+
+```{r}
+#| label: convolution-and-pooling-9
+#| echo: false
+learnr2::question(
+  "In your own words, what is convolution, as a convolutional network uses it?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Convolution slides a small filter of weights across an image, and at each position multiplies the filter by the patch under it and adds up the products. The output is large wherever the patch looks like the filter, so a convolution is a way of finding a pattern anywhere in the image.
+
+###
+
+More generally, we can think of convolution as a form of feature detection. A CNN learns its filters from data instead of using hand-made ones like the Sobel filter.
+
+### Exercise 10
+
+Change the code to show three images side by side: the grayscale photo, the absolute vertical-edge response, and the absolute horizontal-edge response, each in shades of gray. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: convolution-and-pooling-10
+#| echo: false
+learnr2::question(
+  "Change the code to show three images side by side: the grayscale photo, the absolute vertical-edge response, and the absolute horizontal-edge response, each in shades of gray. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-10-answer
+#| echo: true
+#| fig-alt: "Three grayscale images side by side: a photo of a pagoda among trees beside water, its vertical-edge response, and its horizontal-edge response. The two response maps are mostly black, with bright outlines of the pagoda's pillars, roofs, and the trees."
+gray = load_sample_image("china.jpg").mean(axis=2) / 255
+vertical = np.array([[1, 0, -1], [2, 0, -2], [1, 0, -1]])
+panels = {
+    "photo": gray,
+    "vertical edges": np.abs(correlate2d(gray, vertical, mode="valid")),
+    "horizontal edges": np.abs(correlate2d(gray, vertical.T, mode="valid")),
+}
+fig, axes = plt.subplots(1, 3, figsize=(10, 3))
+for ax, (name, image) in zip(axes, panels.items()):
+    ax.imshow(image, cmap="gray")
+    ax.set_title(name)
+plt.show()
+```
+
+###
+
+The sky and the water, which are almost flat, turn black in both response maps, while the pagoda and the trees turn into bright outlines. The vertical filter picks out the pillars and the sides of the roofs, and the horizontal filter picks out the long roof lines and balconies.
+
+### Exercise 11
+
+Finish the plot. Hide the axes, give each panel a short label, and add a title, a subtitle stating the main finding, and a caption giving the source. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: convolution-and-pooling-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Hide the axes, give each panel a short label, and add a title, a subtitle stating the main finding, and a caption giving the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: convolution-and-pooling-11-answer
+#| echo: true
+#| fig-alt: "Finished figure of three grayscale panels: the photo of a pagoda, its vertical-edge response from a 3 by 3 Sobel filter, and its horizontal-edge response. The response maps are dark on the flat sky and water and bright on the pagoda's outlines and the trees, and the subtitle says that each 3 by 3 filter lights up the edges of its own orientation and ignores flat regions."
+gray = load_sample_image("china.jpg").mean(axis=2) / 255
+vertical = np.array([[1, 0, -1], [2, 0, -2], [1, 0, -1]])
+panels = {
+    "Grayscale photo": gray,
+    "Vertical-edge filter": np.abs(correlate2d(gray, vertical, mode="valid")),
+    "Horizontal-edge filter": np.abs(correlate2d(gray, vertical.T, mode="valid")),
+}
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.6))
+for ax, (name, image) in zip(axes, panels.items()):
+    ax.imshow(image, cmap="gray")
+    ax.set_title(name, fontsize=10)
+    ax.axis("off")
+fig.suptitle("A Photo and Its Responses to Two Edge Filters", fontweight="bold")
+fig.text(0.5, 0.86, "Each 3 by 3 filter lights up edges of its own orientation and ignores flat regions",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: china.jpg, a sample photo bundled with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.88])
+plt.show()
+```
+
+###
+
+Each response map is a *feature map*: one number per position saying how strongly the filter's pattern is present there. A convolutional layer computes many feature maps at once, one per filter, and the next layer looks for patterns among them.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: convolution-and-pooling-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The figure shows a grayscale photo of a pagoda and the result of sliding a vertical-edge and a horizontal-edge filter across it. Flat areas like the sky and water come out dark, while the outlines of the pagoda and the trees come out bright, each filter favoring edges of its own direction.
+
+###
+
+Each filter here has only 9 weights, however large the photo, and it reuses them at every position. Thus we see that CNNs are like MLPs where the weight matrices have a special sparse structure, and the elements are tied across spatial locations.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add convolution and pooling
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: convolution-and-pooling-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add convolution and pooling\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+neural-nets-images $ git log --oneline -3
+c42e9b1 Add convolution and pooling
+7a10d5e Initial setup with work.qmd and .gitignore
+```
+
+###
+
+A common design pattern is to create a CNN by alternating convolutional layers with max pooling layers, followed by a final linear classification layer at the end. That is the shape of the network you will train next.
+
+## A small convolutional network
+
+This section trains a small LeNet-style network on handwritten digits, then shuffles the pixels to see what the network depends on.
+
+### Exercise 1
+
+Start a new chunk that loads the handwritten digits bundled with **scikit-learn**, rescales the 8 by 8 images to run from 0 to 1, and splits them in half, with seed 0. Store them as **PyTorch** tensors `X_train` and `X_test`, with one channel, and labels `y_train` and `y_test`. Print the shapes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the handwritten digits bundled with scikit-learn, rescales the 8 by 8 images to run from 0 to 1, and splits them in half, with seed 0. Store them as PyTorch tensors X_train and X_test, with one channel, and labels y_train and y_test. Print the shapes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-1-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(digits.images / 16, digits.target,
+                                                    test_size=0.5, random_state=0)
+X_train, X_test = (torch.tensor(X, dtype=torch.float32).unsqueeze(1) for X in (X_train, X_test))
+y_train, y_test = torch.tensor(y_train), torch.tensor(y_test)
+print(X_train.shape, X_test.shape)
+```
+
+###
+
+**PyTorch** wants a batch of images as a four-dimensional tensor: images, channels, height, and width. Here that is 898 training images and 899 test images, each with 1 channel of 8 by 8 pixels.
+
+### Exercise 2
+
+Add a function, `make_cnn()`, that builds this network: a 3 by 3 convolution from 1 to 8 channels with zero-padding, ReLU, 2 by 2 max pooling, a 3 by 3 convolution from 8 to 16 channels with zero-padding, ReLU, 2 by 2 max pooling, then a linear layer to 10 outputs. With seed 0, print one and its number of parameters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-2
+#| echo: false
+learnr2::question(
+  "Add a function, make_cnn(), that builds this network: a 3 by 3 convolution from 1 to 8 channels with zero-padding, ReLU, 2 by 2 max pooling, a 3 by 3 convolution from 8 to 16 channels with zero-padding, ReLU, 2 by 2 max pooling, then a linear layer to 10 outputs. With seed 0, print one and its number of parameters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-2-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(digits.images / 16, digits.target,
+                                                    test_size=0.5, random_state=0)
+X_train, X_test = (torch.tensor(X, dtype=torch.float32).unsqueeze(1) for X in (X_train, X_test))
+y_train, y_test = torch.tensor(y_train), torch.tensor(y_test)
+
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Flatten(), nn.Linear(16 * 2 * 2, 10),
+    )
+
+torch.manual_seed(0)
+cnn = make_cnn()
+print(cnn)
+print("Parameters:", sum(p.numel() for p in cnn.parameters()))
+```
+
+###
+
+Each pooling halves the image, from 8 by 8 to 4 by 4 to 2 by 2, so the last layer sees 16 channels of 2 by 2, or 64 numbers. The whole network has only 1,898 parameters, because the first layer's 8 filters have just 9 weights and a bias each.
+
+### Exercise 3
+
+Add a function, `train_cnn(X_tr, X_te, epochs)`, that sets seed 0, builds a network, and trains it with the Adam optimizer, a learning rate of 0.01, and shuffled minibatches of 32 images. After each epoch it records the training loss and test accuracy in a table, which it returns. Show the table for 1 epoch. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-3
+#| echo: false
+learnr2::question(
+  "Add a function, train_cnn(X_tr, X_te, epochs), that sets seed 0, builds a network, and trains it with the Adam optimizer, a learning rate of 0.01, and shuffled minibatches of 32 images. After each epoch it records the training loss and test accuracy in a table, which it returns. Show the table for 1 epoch. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-3-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(digits.images / 16, digits.target,
+                                                    test_size=0.5, random_state=0)
+X_train, X_test = (torch.tensor(X, dtype=torch.float32).unsqueeze(1) for X in (X_train, X_test))
+y_train, y_test = torch.tensor(y_train), torch.tensor(y_test)
+
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Flatten(), nn.Linear(16 * 2 * 2, 10),
+    )
+
+def train_cnn(X_tr, X_te, epochs):
+    torch.manual_seed(0)
+    model = make_cnn()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    loss_fn = nn.CrossEntropyLoss()
+    rows = []
+    for epoch in range(1, epochs + 1):
+        order = torch.randperm(len(X_tr))
+        total = 0.0
+        for start in range(0, len(X_tr), 32):
+            batch = order[start:start + 32]
+            optimizer.zero_grad()
+            loss = loss_fn(model(X_tr[batch]), y_train[batch])
+            loss.backward()
+            optimizer.step()
+            total += loss.item() * len(batch)
+        with torch.no_grad():
+            accuracy = (model(X_te).argmax(dim=1) == y_test).float().mean().item()
+        rows.append({"epoch": epoch, "train_loss": total / len(X_tr), "test_accuracy": accuracy})
+    return pd.DataFrame(rows)
+
+train_cnn(X_train, X_test, epochs=1).round(3)
+```
+
+###
+
+After one pass over the 898 training images the network already gets about 76% of the test images right. The *Adam optimizer* is a form of stochastic gradient descent that adapts the step size for each parameter, and **PyTorch** computes the gradients that it follows by backpropagation.
+
+### Exercise 4
+
+Change the code to train for 15 epochs, store the result as `history`, and show it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-4
+#| echo: false
+learnr2::question(
+  "Change the code to train for 15 epochs, store the result as history, and show it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-4-answer
+#| echo: true
+digits = load_digits()
+X_train, X_test, y_train, y_test = train_test_split(digits.images / 16, digits.target,
+                                                    test_size=0.5, random_state=0)
+X_train, X_test = (torch.tensor(X, dtype=torch.float32).unsqueeze(1) for X in (X_train, X_test))
+y_train, y_test = torch.tensor(y_train), torch.tensor(y_test)
+
+def make_cnn():
+    return nn.Sequential(
+        nn.Conv2d(1, 8, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Conv2d(8, 16, kernel_size=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+        nn.Flatten(), nn.Linear(16 * 2 * 2, 10),
+    )
+
+def train_cnn(X_tr, X_te, epochs):
+    torch.manual_seed(0)
+    model = make_cnn()
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+    loss_fn = nn.CrossEntropyLoss()
+    rows = []
+    for epoch in range(1, epochs + 1):
+        order = torch.randperm(len(X_tr))
+        total = 0.0
+        for start in range(0, len(X_tr), 32):
+            batch = order[start:start + 32]
+            optimizer.zero_grad()
+            loss = loss_fn(model(X_tr[batch]), y_train[batch])
+            loss.backward()
+            optimizer.step()
+            total += loss.item() * len(batch)
+        with torch.no_grad():
+            accuracy = (model(X_te).argmax(dim=1) == y_test).float().mean().item()
+        rows.append({"epoch": epoch, "train_loss": total / len(X_tr), "test_accuracy": accuracy})
+    return pd.DataFrame(rows)
+
+history = train_cnn(X_train, X_test, epochs=15)
+history.round(3)
+```
+
+###
+
+Test accuracy climbs fast for about 8 epochs and then levels off near 96%, wobbling by a point or so from epoch to epoch while the training loss keeps falling. Training a network involves random starting weights and random minibatches, so your numbers may differ from these in the last digit or two.
+
+### Exercise 5
+
+Start a new chunk that fits a **scikit-learn** multilayer perceptron with one hidden layer of 32 units, seed 0, and up to 500 iterations, to the same images flattened into rows of 64 pixels. Print its number of parameters and its test accuracy, stored as `mlp_accuracy`. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk that fits a scikit-learn multilayer perceptron with one hidden layer of 32 units, seed 0, and up to 500 iterations, to the same images flattened into rows of 64 pixels. Print its number of parameters and its test accuracy, stored as mlp_accuracy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-5-answer
+#| echo: true
+flat_train, flat_test = X_train.reshape(-1, 64).numpy(), X_test.reshape(-1, 64).numpy()
+mlp = MLPClassifier(hidden_layer_sizes=(32,), max_iter=500, random_state=0).fit(flat_train, y_train.numpy())
+print("Parameters:", sum(w.size for w in mlp.coefs_) + sum(b.size for b in mlp.intercepts_))
+mlp_accuracy = mlp.score(flat_test, y_test.numpy())
+print("Test accuracy:", round(mlp_accuracy, 4))
+```
+
+###
+
+With 2,410 parameters, a few more than the CNN, the MLP does as well or a little better on these tiny images, about 97% against the CNN's 95% to 96%. At only 8 by 8 pixels there is little spatial structure for convolution to exploit, and the book's own comparison, on the larger MNIST images, favors the CNN.
+
+### Exercise 6
+
+Change the code to shuffle the 64 pixel positions with one fixed random order, seed 0, applied to every image, and fit the same MLP to the shuffled images. Print both MLPs' test accuracies. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-6
+#| echo: false
+learnr2::question(
+  "Change the code to shuffle the 64 pixel positions with one fixed random order, seed 0, applied to every image, and fit the same MLP to the shuffled images. Print both MLPs' test accuracies. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-6-answer
+#| echo: true
+flat_train, flat_test = X_train.reshape(-1, 64).numpy(), X_test.reshape(-1, 64).numpy()
+order = np.random.default_rng(0).permutation(64)
+mlp = MLPClassifier(hidden_layer_sizes=(32,), max_iter=500, random_state=0).fit(flat_train, y_train.numpy())
+mlp_shuffled = MLPClassifier(hidden_layer_sizes=(32,), max_iter=500, random_state=0).fit(
+    flat_train[:, order], y_train.numpy())
+mlp_accuracy = mlp.score(flat_test, y_test.numpy())
+print("MLP, real pixels:", round(mlp_accuracy, 4))
+print("MLP, shuffled pixels:", round(mlp_shuffled.score(flat_test[:, order], y_test.numpy()), 4))
+```
+
+###
+
+By contrast, with an MLP, we can randomly shuffle (permute) the pixels without affecting the output (assuming we use the same random permutation for all inputs). The two accuracies, 0.9689 and 0.9633, differ only because the shuffled network starts from differently placed random weights.
+
+### Exercise 7
+
+Change the code to also train the CNN, for 15 epochs, on the shuffled images, reshaped back to 8 by 8, and store the result as `history_shuffled`. Show its last five epochs. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: a-small-convolutional-network-7
+#| echo: false
+learnr2::question(
+  "Change the code to also train the CNN, for 15 epochs, on the shuffled images, reshaped back to 8 by 8, and store the result as history_shuffled. Show its last five epochs. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-7-answer
+#| echo: true
+flat_train, flat_test = X_train.reshape(-1, 64).numpy(), X_test.reshape(-1, 64).numpy()
+order = np.random.default_rng(0).permutation(64)
+mlp = MLPClassifier(hidden_layer_sizes=(32,), max_iter=500, random_state=0).fit(flat_train, y_train.numpy())
+mlp_shuffled = MLPClassifier(hidden_layer_sizes=(32,), max_iter=500, random_state=0).fit(
+    flat_train[:, order], y_train.numpy())
+mlp_accuracy = mlp.score(flat_test, y_test.numpy())
+print("MLP, real pixels:", round(mlp_accuracy, 4))
+print("MLP, shuffled pixels:", round(mlp_shuffled.score(flat_test[:, order], y_test.numpy()), 4))
+history_shuffled = train_cnn(X_train.reshape(-1, 64)[:, order].reshape(-1, 1, 8, 8),
+                             X_test.reshape(-1, 64)[:, order].reshape(-1, 1, 8, 8), epochs=15)
+history_shuffled.tail(5).round(3)
+```
+
+###
+
+On shuffled pixels the CNN still learns, but its test accuracy ends a couple of points lower, near 93%. Its filters look at neighboring pixels, and after the shuffle neighbors in the image are no longer neighbors on the page, so the network loses the structure it was built to use.
+
+### Exercise 8
+
+Start a new chunk that plots the CNN's test accuracy against epoch for the real and the shuffled pixels, with the MLP's test accuracy on real pixels as a dashed horizontal line. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: a-small-convolutional-network-8
+#| echo: false
+learnr2::question(
+  "Start a new chunk that plots the CNN's test accuracy against epoch for the real and the shuffled pixels, with the MLP's test accuracy on real pixels as a dashed horizontal line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-8-answer
+#| echo: true
+#| fig-alt: "Line chart of a CNN's test accuracy over 15 epochs, one line for real pixels and one for shuffled pixels, with a dashed horizontal line for the MLP. The real-pixel line starts higher and stays above the shuffled-pixel line at every epoch."
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(history["epoch"], history["test_accuracy"], marker="o", label="real pixels")
+ax.plot(history_shuffled["epoch"], history_shuffled["test_accuracy"], marker="o", label="shuffled pixels")
+ax.axhline(mlp_accuracy, color="gray", linestyle="--", label="MLP")
+ax.legend()
+plt.show()
+```
+
+###
+
+The CNN on real pixels starts about 24 points ahead after the first epoch, 76% against 52%, and stays ahead at every epoch. The early gap is the largest, because filters that match real strokes are easy to find when neighboring pixels belong together.
+
+### Exercise 9
+
+Finish the plot. Show accuracy as a percentage, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: a-small-convolutional-network-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show accuracy as a percentage, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: a-small-convolutional-network-9-answer
+#| echo: true
+#| fig-alt: "Finished line chart of a small CNN's test accuracy, as a percentage, over 15 epochs on 899 test digits, one line for real pixels and one for pixels shuffled into a fixed random order, with a dashed line for an MLP on real pixels. The real-pixel line starts well above the shuffled one and ends a couple of points higher, as the subtitle says."
+from matplotlib.ticker import PercentFormatter
+
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(history["epoch"], history["test_accuracy"], marker="o", label="CNN, real pixels")
+ax.plot(history_shuffled["epoch"], history_shuffled["test_accuracy"], marker="o",
+        label="CNN, shuffled pixels")
+ax.axhline(mlp_accuracy, color="gray", linestyle="--", label="MLP, real pixels")
+ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+fig.suptitle("Test Accuracy by Epoch for a Small CNN on Handwritten Digits", fontweight="bold")
+ax.set_title("Shuffling the pixels slows the CNN down and leaves it a little less accurate",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Epoch")
+ax.set_ylabel("Test accuracy (899 digits)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: handwritten digits bundled with scikit-learn (UCI), 8 by 8 pixels",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The MLP's dashed line, which shuffling would not move, sits just above the CNN on real pixels. On larger images such as MNIST the gap in the CNN's favor is wider, and the chapter's LeNet reaches 98.8% test accuracy after a single epoch.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: a-small-convolutional-network-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows a small CNN's test accuracy on handwritten digits over 15 epochs of training, once on the real images and once with the pixels shuffled. The real images let it learn faster and end a little more accurate, close to the accuracy of an MLP.
+
+###
+
+Yann LeCun's LeNet, from 1998, was one of the earliest CNNs and was designed to read handwritten digits. Its pattern of convolution, pooling, and a final classifier is the one your network follows.
+
+## Summary
+
+This tutorial covered [Chapter 14: Neural Networks for Images](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=497) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **NumPy** and **SciPy** to find edges in a photo by convolution, **PyTorch** to train a small convolutional network on handwritten digits, and **Matplotlib** to plot both.
+
+For more, see the chapter on [convolutional neural networks](https://d2l.ai/chapter_convolutional-neural-networks/index.html) in *Dive into Deep Learning*, which several of the chapter's figures come from, and the **PyTorch** tutorial on [training a classifier](https://pytorch.org/tutorials/beginner/blitz/cifar10_tutorial.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `neural-nets-images` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your neural-nets-images repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/neural-nets-images/blob/main/work.qmd
+```
+
+###
+
+Your page used fixed filters in its first half and learned filters in its second. A trained CNN's first-layer filters often end up looking much like the edge filters you wrote by hand.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/neural-nets-images/work.html
+```
+
+###
+
+The chapter's later sections build deeper networks from the same parts. The use of residual blocks allows us to train very deep models.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "neural-nets-images")
+```
