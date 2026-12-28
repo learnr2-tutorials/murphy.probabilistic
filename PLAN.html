@@ -37,8 +37,8 @@
 <p>One tutorial per chapter of <em>Probabilistic Machine Learning: An Introduction</em> (23 chapters, 23 tutorials), in the book’s order, so <code>ordering</code> equals the chapter number. Read <code>PROJECT-GUIDE.md</code> first; it says how to extract a chapter’s text, which sentences may be copied, and how to check them.</p>
 <p><strong>Chapter 1 supports a real tutorial</strong>, so the first two tutorials are Chapters 1 and 2, not 2 and 3. Chapter 1 has the book’s two richest worked examples, a decision tree on the Iris data and polynomial regression that overfits, both with data. <code>introduction</code> is the reference tutorial.</p>
 <p>Every chapter link is the pinned draft PDF of 2025-04-18, <code>https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=&lt;P&gt;</code>, where <code>&lt;P&gt;</code> is the PDF page in the table. The book has no web page per chapter.</p>
-<p>“Notebook” means the chapter’s figure notebook in <a href="https://github.com/probml/pyprobml" class="external-link">pyprobml</a> (<code>notebooks/book1/&lt;NN&gt;/</code>, MIT), which names the data the chapter uses. “probml-data” is <a href="https://github.com/probml/probml-data" class="external-link">probml/probml-data</a> (MIT), where the notebooks download their data from. Nothing is downloaded at render time: every file ships in the <code>data/</code> of the first tutorial that uses it.</p>
-<p>Status: <strong>done</strong> = written, static check at zero findings, verbatim check clean. Everything else is a plan that the tutorial’s author may revise after reading the chapter whole, recording any change here.</p>
+<p>“Notebook” means the chapter’s figure notebook in <a href="https://github.com/probml/pyprobml" class="external-link">pyprobml</a> (<code>notebooks/book1/&lt;NN&gt;/</code>, MIT), which names the data the chapter uses. “probml-data” is <a href="https://github.com/probml/probml-data" class="external-link">probml/probml-data</a> (MIT), where the notebooks download their data from. Nothing is downloaded at render time: every tutorial ships its own copy of each data file it uses, in its own <code>data/</code>.</p>
+<p>Status: all 23 tutorials are <strong>done</strong>: written, static check at zero findings, verbatim check clean. The table’s data column was the plan; where a tutorial differs, the tutorial and its <code>data/README.txt</code> are right (see <em>What was done</em> below).</p>
 <table class="table"><colgroup><col width="12%"><col width="12%"><col width="12%"><col width="12%"><col width="12%"><col width="12%"><col width="12%"><col width="12%"></colgroup><thead><tr><th>ordering</th>
 <th>slug</th>
 <th>title</th>
@@ -71,8 +71,8 @@
 <td>107</td>
 <td>Covariance, correlation and Simpson’s paradox (3.1–3.2)</td>
 <td>Mixture models (3.5, with 3.3 and 3.6 as drops)</td>
-<td>Palmer penguins (CC0; the <code>simpsons_paradox</code> notebook loads them through <strong>seaborn</strong>, so ship a CSV): bill depth against bill length, negative overall and positive within each species. Old Faithful eruptions (R’s <code><a href="https://rdrr.io/r/datasets/faithful.html" class="external-link">datasets::faithful</a></code>, public domain; also <code>faithful.txt</code> in probml-data) for a two-component Gaussian mixture. Ship <code>faithful.csv</code> here: tutorials 8 and 16 reuse it.</td>
-<td>planned</td>
+<td>Palmer penguins (CC0; the <code>simpsons_paradox</code> notebook loads them through <strong>seaborn</strong>, so ship a CSV): bill depth against bill length, negative overall and positive within each species. Old Faithful eruptions (R’s <code><a href="https://rdrr.io/r/datasets/faithful.html" class="external-link">datasets::faithful</a></code>, public domain; also <code>faithful.txt</code> in probml-data) for a two-component Gaussian mixture. Tutorials 8 and 16 ship their own copies.</td>
+<td>done</td>
 </tr><tr><td>4</td>
 <td><code>statistics</code></td>
 <td>Statistics</td>
@@ -81,7 +81,7 @@
 <td>Bayesian and frequentist uncertainty (4.6–4.7)</td>
 <td>
 <code>poly_regression.csv</code> from <code>introduction</code>, refit with ridge penalties and cross-validation (<code>linreg_poly_ridge</code>, <code>polyfitRidgeCV</code>). The chapter’s beta-binomial coin example (<code>beta_binom_post_plot</code>) and a bootstrap of the Bernoulli MLE (<code>bootstrap_demo_bernoulli</code>), worked on the chapter’s numbers.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>5</td>
 <td><code>decision-theory</code></td>
 <td>Decision Theory</td>
@@ -89,7 +89,7 @@
 <td>Classification decisions, ROC and PR curves (5.1)</td>
 <td>Choosing the right model (5.2–5.5)</td>
 <td>Breast cancer data bundled with <strong>scikit-learn</strong> (<code>load_breast_cancer</code>, UCI, CC BY 4.0) for scores, thresholds, a loss matrix, ROC and PR curves (the chapter’s own ROC figures use made-up scores). The chapter’s coin model-selection example (<code>coins_model_sel_demo</code>): Bayes factor for a fair against a biased coin, and a simulated p-value.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>6</td>
 <td><code>information-theory</code></td>
 <td>Information Theory</td>
@@ -97,7 +97,7 @@
 <td>Entropy and KL divergence (6.1–6.2)</td>
 <td>Mutual information (6.3)</td>
 <td>Worked: entropy of a Bernoulli as its parameter varies (<code>bernoulli_entropy_fig</code>) and per-position entropy of the chapter’s aligned DNA motif (<code>seq_logo_demo</code>, sequences given in the notebook). KL divergence between two Gaussians on a grid. Mutual information against correlation for the chapter’s nonlinear shapes (<code>MIC_correlation_2d</code>, simulated). No real dataset.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>7</td>
 <td><code>linear-algebra</code></td>
 <td>Linear Algebra</td>
@@ -105,7 +105,7 @@
 <td>Eigenvectors, covariance and whitening (7.1–7.4)</td>
 <td>The SVD and low-rank approximation (7.5–7.8)</td>
 <td>Heights and weights (<code>heightWeight.mat</code> in probml-data, MIT; convert to CSV) for the covariance eigenvectors and whitening of <code>height_weight_whiten_plot</code>. A photo bundled with <strong>scikit-learn</strong> (<code>load_sample_image("china.jpg")</code>, made grayscale) for rank-k SVD approximations (<code>svd_image_demo</code> uses another image).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>8</td>
 <td><code>optimization</code></td>
 <td>Optimization</td>
@@ -113,7 +113,7 @@
 <td>Gradient descent and step sizes (8.1–8.3)</td>
 <td>Stochastic gradient descent and EM (8.4–8.7)</td>
 <td>Worked: steepest descent on the chapter’s quadratic with fixed and line-search step sizes (<code>steepestDescentDemo</code>). Diabetes data bundled with <strong>scikit-learn</strong> for SGD against full-batch gradient descent on linear regression (<code>sgd_comparison</code>). <code>faithful.csv</code> from tutorial 3 for EM on a Gaussian mixture (<code>mix_gauss_demo_faithful</code>).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>9</td>
 <td><code>linear-discriminant</code></td>
 <td>Linear Discriminant Analysis</td>
@@ -122,7 +122,7 @@
 <td>Naive Bayes, generative against discriminative (9.3–9.4)</td>
 <td>
 <code>iris.csv</code> from <code>introduction</code> for QDA and LDA boundaries on two petal features (the chapter uses simulated classes and a vowel dataset). Handwritten digits bundled with <strong>scikit-learn</strong> (<code>load_digits</code>, binarized) for Bernoulli naive Bayes against logistic regression as the training set grows (<code>naive_bayes_mnist</code>, <code>generativeVsDiscrim</code>, which use MNIST).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>10</td>
 <td><code>logistic-regression</code></td>
 <td>Logistic Regression</td>
@@ -131,7 +131,7 @@
 <td>Multinomial and regularized logistic regression (10.3–10.5)</td>
 <td>
 <code>iris.csv</code> from <code>introduction</code>: two petal features and Virginica against the rest, then all three species with softmax (<code>logreg_iris</code>, <code>logreg_multiclass_demo</code>). The chapter’s polynomial-feature example with L2 penalties (<code>logreg_poly_demo</code>, simulated).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>11</td>
 <td><code>linear-regression</code></td>
 <td>Linear Regression</td>
@@ -139,15 +139,15 @@
 <td>Least squares and ridge regression (11.1–11.3)</td>
 <td>Lasso and its path (11.4, with 11.5–11.7 as drops)</td>
 <td>Prostate cancer data (<code>prostate.csv</code> in probml-data, MIT; Stamey et al. 1989, as in <em>The Elements of Statistical Learning</em>): least squares, ridge path, lasso path, and cross-validated choices (<code>prostate_comparison</code>, <code>ridgePathProstate</code>, <code>lassoPathProstate</code>).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>12</td>
 <td><code>glms</code></td>
 <td>Generalized Linear Models</td>
 <td>445</td>
 <td>Poisson regression (12.1–12.4)</td>
 <td>Worked example: predicting insurance claims (12.5)</td>
-<td>The chapter’s own example is French motor claims (<code>freMTPL2freq</code>, OpenML 41214, 678,013 rows) in <code>poisson_regression_insurance</code>. Too large to ship whole, and the style rules forbid down-sampling without agreement: <strong>decide before writing</strong> (see below).</td>
-<td>blocked: data decision</td>
+<td>The chapter’s own example is French motor claims (<code>freMTPL2freq</code>, OpenML 41214, 678,013 rows) in <code>poisson_regression_insurance</code>. Too large to ship whole: the tutorial ships a seeded 20,000-row sample and says so (see <em>What was done</em>).</td>
+<td>done</td>
 </tr><tr><td>13</td>
 <td><code>neural-nets-tabular</code></td>
 <td>Neural Networks for Tabular Data</td>
@@ -155,7 +155,7 @@
 <td>XOR and the multilayer perceptron (13.1–13.3)</td>
 <td>Training and regularizing an MLP (13.4–13.6)</td>
 <td>Worked: the XOR problem, which no linear classifier solves and a one-hidden-layer MLP does (<code>xor_heaviside</code>, <code>logregXorDemo</code>). Digits bundled with <strong>scikit-learn</strong> for an MLP’s training and validation curves, weight decay, and early stopping (the chapter’s notebooks use MNIST in TensorFlow). <strong>scikit-learn</strong>’s MLP only.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>14</td>
 <td><code>neural-nets-images</code></td>
 <td>Neural Networks for Images</td>
@@ -163,7 +163,7 @@
 <td>Convolution and pooling (14.1–14.2)</td>
 <td>A small convolutional network (14.3)</td>
 <td>The <strong>scikit-learn</strong> sample photo, convolved with edge filters by <strong>NumPy</strong> or <strong>SciPy</strong> (<code>conv2d</code>). Digits bundled with <strong>scikit-learn</strong> (8 by 8 images) for a LeNet-style network in <strong>PyTorch</strong>, a few CPU epochs (<code>lenet_torch</code>, <code>cnn_mnist_tf</code> use MNIST). Needs <strong>PyTorch</strong> on CI.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>15</td>
 <td><code>neural-nets-sequences</code></td>
 <td>Neural Networks for Sequences</td>
@@ -171,7 +171,7 @@
 <td>Attention as kernel regression (15.1–15.4)</td>
 <td>Transformers and positional encoding (15.5–15.7)</td>
 <td>Worked, no real data: Nadaraya-Watson kernel regression as attention on the chapter’s simulated 1d data (<code>kernel_regression_attention</code>), with the attention weights as a heatmap. Sinusoidal positional encodings and one self-attention layer computed by <strong>NumPy</strong> on a toy sentence (<code>positional_encoding</code>, <code>attention</code>). The chapter’s IMDB and translation examples need GPUs and large downloads, so they stay in drops.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>16</td>
 <td><code>exemplar-methods</code></td>
 <td>Exemplar-based Methods</td>
@@ -180,7 +180,7 @@
 <td>Kernel density estimation and kernel regression (16.3)</td>
 <td>
 <code>iris.csv</code> from <code>introduction</code> for KNN with K chosen by cross-validation (<code>knn_classify_demo</code> uses simulated classes). Worked: the chapter’s edge length of a cube that holds a given fraction of uniform data (<code>curse_dimensionality_plot</code>). <code>faithful.csv</code> from tutorial 3 for Parzen-window density estimates and kernel regression (<code>parzen_window_demo2</code>, <code>kernelRegressionDemo</code>).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>17</td>
 <td><code>kernel-methods</code></td>
 <td>Kernel Methods</td>
@@ -188,7 +188,7 @@
 <td>Mercer kernels and Gaussian processes (17.1–17.2)</td>
 <td>Support vector machines (17.3–17.5)</td>
 <td>Worked: GP regression on the chapter’s simulated 1d data with <strong>scikit-learn</strong>, and draws from GP priors with several kernels (<code>gp_kernel_plot</code>). Breast cancer data bundled with <strong>scikit-learn</strong> for an SVM with and without feature scaling and a grid over C and gamma (<code>svm_classifier_feature_scaling</code>, <code>svmCgammaDemo</code>).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>18</td>
 <td><code>trees-forests-boosting</code></td>
 <td>Trees, Forests, Bagging, and Boosting</td>
@@ -197,7 +197,7 @@
 <td>Bagging, random forests and boosting (18.2–18.6)</td>
 <td>
 <code>iris.csv</code> from <code>introduction</code> for how much a tree changes when one point is removed (<code>dtree_sensitivity</code>). The spam data of <code>spam_tree_ensemble_compare</code> (UCI Spambase, 4,601 emails, CC BY 4.0) for test error against number of trees for bagging, random forests, and gradient boosting, and feature importance. Keep the forests small enough to fit in seconds.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>19</td>
 <td><code>fewer-labels</code></td>
 <td>Learning with Fewer Labeled Examples</td>
@@ -205,7 +205,7 @@
 <td>Semi-supervised learning (19.1–19.3)</td>
 <td>Active learning (19.4–19.7)</td>
 <td>Digits bundled with <strong>scikit-learn</strong>: label spreading with 1% to 20% of labels kept, against a classifier trained on the labeled points alone. Uncertainty sampling against random sampling with logistic regression on the same digits. The chapter’s augmentation and transfer-learning examples need pretrained networks and GPUs, so they stay in drops.</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>20</td>
 <td><code>dimensionality-reduction</code></td>
 <td>Dimensionality Reduction</td>
@@ -213,7 +213,7 @@
 <td>Principal components analysis (20.1–20.2)</td>
 <td>Manifold learning and embeddings (20.3–20.5)</td>
 <td>Digits bundled with <strong>scikit-learn</strong> for explained variance, reconstructions from a few components, and a 2d PCA map (<code>pca_digits</code>). The same digits, and the swiss roll of <code>manifold_swiss_sklearn</code> (<code>make_swiss_roll</code>, seeded), for Isomap and t-SNE (<code>manifold_digits_sklearn</code>).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>21</td>
 <td><code>clustering</code></td>
 <td>Clustering</td>
@@ -221,15 +221,15 @@
 <td>Hierarchical agglomerative clustering (21.1–21.2)</td>
 <td>K-means and mixture models (21.3–21.6)</td>
 <td>The yeast gene expression data of the chapter (<code>yeastData310.mat</code> in probml-data, MIT; 310 genes measured over time, DeRisi et al. 1997; convert to CSV) for a dendrogram and cluster profiles (<code>hclust_yeast_demo</code>), then K-means with K chosen by distortion and silhouette (<code>kmeans_yeast_demo</code>, <code>kmeans_silhouette</code>).</td>
-<td>planned</td>
+<td>done</td>
 </tr><tr><td>22</td>
 <td><code>recommender-systems</code></td>
 <td>Recommender Systems</td>
 <td>771</td>
 <td>Explicit feedback and matrix factorization (22.1)</td>
 <td>Implicit feedback and exploration (22.2–22.4)</td>
-<td>The chapter uses MovieLens (<code>matrix_factorization_recommender</code>), whose terms forbid redistribution without permission: <strong>decide before writing</strong> (see below). The exploration-exploitation section can be a worked bandit simulation (epsilon-greedy against Thompson sampling, seeded) with no data.</td>
-<td>blocked: data decision</td>
+<td>The chapter uses MovieLens (<code>matrix_factorization_recommender</code>), whose terms forbid redistribution without permission: the tutorial uses a simulated ratings table (see <em>What was done</em>). The exploration-exploitation section can be a worked bandit simulation (epsilon-greedy against Thompson sampling, seeded) with no data.</td>
+<td>done</td>
 </tr><tr><td>23</td>
 <td><code>graph-embeddings</code></td>
 <td>Graph Embeddings</td>
@@ -237,39 +237,22 @@
 <td>Shallow graph embeddings (23.1–23.3)</td>
 <td>Graph neural networks (23.4–23.6)</td>
 <td>Zachary’s karate club (34 members, 78 friendships, 1977; ship the edge list as CSV rather than depend on <strong>networkx</strong>) for a spectral (Laplacian eigenmap) embedding colored by the club’s split, then one graph-convolution layer written in <strong>NumPy</strong> for node classification from two labeled members (<code>gnn_node_classification_jraph</code> uses another graph and <strong>JAX</strong>).</td>
-<td>planned</td>
+<td>done</td>
 </tr></tbody></table><div class="section level2">
-<h2 id="shared-data">Shared data<a class="anchor" aria-label="anchor" href="#shared-data"></a></h2>
-<p>Each file ships once, in the first tutorial that uses it. Later tutorials point their download prompt at that tutorial’s URL and copy the file in their R <code>setup</code> chunk with <code><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file()</a></code> (see <code>probability-univariate</code>).</p>
-<table class="table"><thead><tr><th>file</th>
-<th>home tutorial</th>
-<th>used by</th>
-</tr></thead><tbody><tr><td><code>iris.csv</code></td>
-<td>
-<code>introduction</code> (1)</td>
-<td>2, 9, 10, 16, 18</td>
-</tr><tr><td><code>poly_regression.csv</code></td>
-<td>
-<code>introduction</code> (1)</td>
-<td>4</td>
-</tr><tr><td><code>faithful.csv</code></td>
-<td>
-<code>probability-multivariate</code> (3)</td>
-<td>8, 16</td>
-</tr></tbody></table></div>
-<div class="section level2">
-<h2 id="decisions-to-make-before-writing">Decisions to make before writing<a class="anchor" aria-label="anchor" href="#decisions-to-make-before-writing"></a></h2>
+<h2 id="what-was-done">What was done<a class="anchor" aria-label="anchor" href="#what-was-done"></a></h2>
+<p>These replace the plan’s <em>Shared data</em> table and <em>Decisions to make</em> section.</p>
 <ul><li>
-<strong>Tutorial 12 (<code>glms</code>).</strong> The chapter’s worked example is 678,013 insurance policies (OpenML 41214, from the CASdatasets R package; check its license). Shipping all of it adds about 30 MB; a sample breaks the style rules unless agreed. Options: an agreed, documented sample (for example one region), or a smaller public count dataset for topic 1 with the insurance data only in drops.</li>
+<strong>Shared data.</strong> The plan was to ship each shared file once, in the first tutorial that uses it, and copy it in later tutorials’ R <code>setup</code> chunks. Instead every tutorial ships its own copy of each data file it uses, so a student’s download prompt always points at the tutorial’s own <code>data/</code>. <code>iris.csv</code> is in tutorials 1, 9, 10, 16, and 18; <code>poly_regression.csv</code> in 1 and 4; <code>faithful.csv</code> in 3, 8, and 16. The one exception is <code>probability-univariate</code> (2), which still copies <code>iris.csv</code> from <code>introduction</code> with <code><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file()</a></code> and whose download prompt points at the Introduction’s copy.</li>
 <li>
-<strong>Tutorial 22 (<code>recommender-systems</code>).</strong> MovieLens forbids redistribution without permission. Options: ask GroupLens, use an openly licensed ratings dataset, or simulate a low-rank ratings matrix (the book’s own idea of latent factors) and say so plainly.</li>
+<strong>Tutorial 12 (<code>glms</code>).</strong> The French motor claims data (freMTPL2freq, 678,013 policies, about 36 MB) is not shipped whole. The tutorial ships a seeded random sample of 20,000 rows (<code>random_state=12</code>), every column unchanged, and its <code>data/README.txt</code> says it is a sample. OpenML lists the data CC0; the original CASdatasets R package is GPL &gt;= 2. See <code>inst/COPYRIGHTS</code>.</li>
 <li>
-<strong>PyTorch for tutorial 14</strong> (and perhaps 15) adds a large install to CI. The alternative is <strong>scikit-learn</strong> and <strong>NumPy</strong> only, with a hand-written convolution layer.</li>
+<strong>Tutorial 22 (<code>recommender-systems</code>).</strong> MovieLens is not shipped, because GroupLens does not allow redistribution without permission. The tutorial uses a simulated ratings table (500 users, 150 movies, 2 latent factors, missing at random, seed 2022) and says plainly that it is not real data. Students who want the real thing can download MovieLens from GroupLens themselves.</li>
+<li>
+<strong>PyTorch.</strong> Tutorial 14 (<code>neural-nets-images</code>) uses PyTorch (CPU) for its small convolutional network, and no other tutorial imports it. DESCRIPTION’s <code>SystemRequirements</code> and the R-CMD-check workflow install it.</li>
 </ul></div>
 </div>
 
-  </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
-    </nav></aside></div>
+  </main></div>
 
 
     <footer><div class="pkgdown-footer-left">

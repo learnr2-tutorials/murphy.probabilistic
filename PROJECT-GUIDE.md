@@ -143,9 +143,13 @@ The output shown in the first two tutorials was computed with Python
 **SciPy** 1.18.1, and **Matplotlib** 3.11.2. DESCRIPTION’s
 `SystemRequirements` and the R-CMD-check workflow list the Python
 packages: numpy, pandas, matplotlib, scipy, scikit-learn, and jupyter.
-Add a package there, and here, when a tutorial first needs it
-(**PyTorch** for tutorial 14; see `PLAN.md`). Use **PyTorch** or **JAX**
-only where a chapter truly needs a neural network library.
+Add a package there, and here, when a tutorial first needs it.
+**PyTorch** (CPU build) is the one such addition: only tutorial 14,
+`neural-nets-images`, imports it (checked by grepping every tutorial’s
+imports), and DESCRIPTION and the workflow install it. Every other
+tutorial uses only numpy, pandas, matplotlib, scipy, and scikit-learn.
+Use **PyTorch** or **JAX** only where a chapter truly needs a neural
+network library.
 
 - In **scikit-learn** 1.10, `LogisticRegression(C=...)` is deprecated in
   favor of `alpha`. Prefer the defaults where the chapter allows, as
@@ -164,70 +168,69 @@ only where a chapter truly needs a neural network library.
   the second volume needs another word (for example `murphy.advanced`).
   Not yet checked against CRAN
   (`"murphy.probabilistic" %in% rownames(available.packages())`).
-
 - **Topic model.** One tutorial per chapter, in the book’s order, so
   `ordering` is the chapter number. Each chapter’s sections, merged into
   two topics, in order (guide §7).
-
 - **Reference tutorial:** `inst/tutorials/introduction/`. Copy its
   patterns: the setup chunks, the Introduction and Summary sequences, a
   download exercise with its `ls data` answer, the evolving working
   chunk, the rough-then-finished plot, the three voice questions, and
-  the commit. `probability-univariate` shows the two other patterns: a
-  worked example on the chapter’s made-up numbers (the COVID-19 test),
-  and a data file copied from an earlier tutorial (`iris.csv`).
-
+  the commit. `probability-univariate` shows another pattern: a worked
+  example on the chapter’s made-up numbers (the COVID-19 test). It is
+  also the one tutorial that does not ship its own copy of a file it
+  uses (see *Data*).
 - **Exercise count.** 25 to 35, two topics. The first two have 28 and
   30.
-
 - **Voice questions.** Exactly three per tutorial, each its own
   exercise, in the form
   `allow_audio = TRUE, allow_text = FALSE, max_seconds = 45`: “Describe
   what this graphic shows.” after each topic’s finished plot, and one
   “In your own words, what is …?” that restates a recent drop. Never ask
   “why”. The tests count them.
-
 - **Prompts** state the goal in plain words, about 40 words or fewer,
   with no function names, argument values, or rounding rules, except
   values the student needs to land on our numbers: seeds, sizes,
   cutoffs, the chapter’s constants (a sensitivity of 87.5%), and object
   names used later.
-
 - **Knowledge drops** are at most two sentences, with no semicolons,
   exclamation marks, rhetorical questions, road signs, or numbers in
   backticks. The usual drop is one book sentence plus one of ours that
   ties it to a number in the output just shown.
-
 - **Numbers.** Every number in a drop, an answer’s output, or alt text
   comes from running our answer code. Run `tools/run_chunks.py` and read
   its output and the figures it saves before writing a drop or alt text.
   When a table rounds, the drop uses the same digits as the table.
-
 - **Data.** Each tutorial’s files live in its own `data/` with a
-  `data/README.txt`. A file used by several tutorials ships once, in the
-  first, and later ones copy it in their R `setup` chunk:
-
-  ``` r
-
-  dir.create("data", showWarnings = FALSE)
-  file.copy(
-    system.file("tutorials", "introduction", "data", "iris.csv", package = "murphy.probabilistic"),
-    "data"
-  )
-  ```
-
-  and point their download prompt at the home tutorial’s URL. `PLAN.md`
-  keeps the list of shared files. Prefer the chapter’s own data. When
-  the chapter’s notebook generates data with a seed, ship the generated
-  file (as `poly_regression.csv`) so the student downloads exactly our
-  data. Keep the script that makes each file in `data-raw/`
-  (build-ignored), and name it in `data/README.txt`. Datasets bundled
-  with **scikit-learn** (`load_iris()`, `load_digits()`,
+  `data/README.txt`, and **every tutorial ships its own copy of each
+  data file it uses**, even when another tutorial ships the same file
+  (`iris.csv` is in tutorials 1, 9, 10, 16, and 18;
+  `poly_regression.csv` in 1 and 4; `faithful.csv` in 3, 8, and 16). Its
+  download prompt points at its own `data/`. One exception, left as
+  written: `probability-univariate` (2) ships no `iris.csv`; its R
+  `setup` chunk copies it from the installed `introduction` tutorial
+  with [`system.file()`](https://rdrr.io/r/base/system.file.html), and
+  its download prompt points at the Introduction’s copy. A
+  `data/README.txt` may say that its file is an identical copy of
+  another tutorial’s, but never that other tutorials copy from it.
+  Prefer the chapter’s own data. When the chapter’s notebook generates
+  data with a seed, ship the generated file (as `poly_regression.csv`)
+  so the student downloads exactly our data. Two chapters cannot ship
+  the chapter’s data as it is. **Chapter 12** (`glms`) uses a seeded
+  random sample of 20,000 of the 678,013 French motor claims policies
+  (OpenML lists the data CC0; the CASdatasets package is GPL \>= 2),
+  because the full file is about 36 MB. **Chapter 22**
+  (`recommender-systems`) uses a simulated ratings table, because
+  MovieLens may not be redistributed without GroupLens’s permission, and
+  says so; a student who wants MovieLens downloads it from GroupLens.
+  `data-raw/` (build-ignored) holds the script that builds each shipped
+  data file, and each `data/README.txt` names it. Every named script is
+  there (checked). `data-raw/make_introduction_data.py` builds the
+  Introduction’s two files and the copies in the others. Datasets
+  bundled with **scikit-learn** (`load_iris()`, `load_digits()`,
   `load_breast_cancer()`, `load_diabetes()`, `load_sample_image()`) need
   no download and no network, so a tutorial may load them directly,
   without a download exercise. `fetch_*()` functions download, so never
   use them.
-
 - **Plot finishing (Matplotlib).** The style rules’ Python finish, as in
   `vanderplas.handbook`:
   `fig.suptitle(<Title Case title>, fontweight="bold")` for the title,

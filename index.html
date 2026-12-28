@@ -55,26 +55,26 @@
 <h2 id="about-this-package">About this package<a class="anchor" aria-label="anchor" href="#about-this-package"></a>
 </h2>
 <p><strong>murphy.probabilistic</strong> is a collection of tutorials, one per chapter, accompanying <a href="https://probml.github.io/pml-book/book1.html" class="external-link"><em>Probabilistic Machine Learning: An Introduction</em></a> by Kevin P. Murphy (MIT Press, 2022). Students work through probability, statistics, linear models, neural networks, nonparametric models, and unsupervised learning in Python, with <strong>NumPy</strong>, <strong>pandas</strong>, <strong>scikit-learn</strong>, and <strong>Matplotlib</strong>, using AI to build an analysis in their own <code>work.qmd</code> Quarto document and explaining their tables and graphics out loud. Built with <strong><a href="https://github.com/PPBDS/learnr2" class="external-link">learnr2</a></strong>.</p>
-<p>The first two tutorials are written. The book has 23 chapters, and the rest will follow.</p>
+<p>All 23 chapters of the book have a tutorial.</p>
 </div>
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
 <div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">remotes</span><span class="fu">::</span><span class="fu">install_github</span><span class="op">(</span><span class="st">"learnr2-tutorials/murphy.probabilistic"</span>, dependencies <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
-<p>The tutorials’ answers run in Python, so the machine that renders them needs Python 3.10 or later with numpy, pandas, matplotlib, scipy, scikit-learn, and jupyter.</p>
+<p>The tutorials’ answers run in Python, so the machine that renders them needs Python 3.10 or later with numpy, pandas, matplotlib, scipy, scikit-learn, and jupyter. The tutorial for Chapter 14 (Neural Networks for Images) also needs PyTorch, and no other tutorial does. The CPU build is enough: on Linux or Windows, <code>pip install torch --index-url https://download.pytorch.org/whl/cpu</code>.</p>
 </div>
 <div class="section level2">
 <h2 id="suggested-paths">Suggested paths<a class="anchor" aria-label="anchor" href="#suggested-paths"></a>
 </h2>
-<p>The book’s preface marks advanced material, which an introductory course can skip, with a star in the chapter or section title. The tutorials follow the book’s chapters in order.</p>
+<p>The book’s <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=28" class="external-link">preface</a> says that advanced material, which an introductory course can skip, is marked with a star in the section or chapter title. Three whole chapters are starred. The tutorials follow the book’s chapters in order.</p>
 <ul>
 <li>
 <strong>The whole book:</strong> every tutorial, in order.</li>
 <li>
 <strong>An introductory course:</strong> every tutorial except those for the starred chapters, 12 (<em>Generalized Linear Models</em>), 17 (<em>Kernel Methods</em>), and 23 (<em>Graph Embeddings</em>).</li>
 </ul>
-<p>Do the Introduction tutorial first. Later tutorials reuse its <code>iris.csv</code> and <code>poly_regression.csv</code>, and their download prompts point to its copies.</p>
+<p>Do the Introduction tutorial first. Its Iris flowers are the data that Chapters 2, 9, 10, 16, and 18 return to, its overfit polynomial is the data of Chapter 4, and the Chapter 18 tutorial refers back to the Introduction’s decision tree. Every tutorial ships its own copy of its data files, so none of them needs the Introduction’s files. Linear Regression (Chapter 11) also points back to the previous tutorial’s log scale for the penalty.</p>
 </div>
 <div class="section level2">
 <h2 id="tutorials">Tutorials<a class="anchor" aria-label="anchor" href="#tutorials"></a>
@@ -84,9 +84,51 @@
 <span>                      package <span class="op">=</span> <span class="st">"murphy.probabilistic"</span><span class="op">)</span></span></code></pre></div>
 <ul>
 <li>
-<em>Introduction</em> (“introduction”). Chapter 1.</li>
+<em>Introduction</em> (“introduction”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=31" class="external-link">Chapter 1</a>.</li>
 <li>
-<em>Probability: Univariate Models</em> (“probability-univariate”). Chapter
+<em>Probability: Univariate Models</em> (“probability-univariate”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=63" class="external-link">Chapter 2</a>.</li>
+<li>
+<em>Probability: Multivariate Models</em> (“probability-multivariate”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=107" class="external-link">Chapter 3</a>.</li>
+<li>
+<em>Statistics</em> (“statistics”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=137" class="external-link">Chapter 4</a>.</li>
+<li>
+<em>Decision Theory</em> (“decision-theory”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=197" class="external-link">Chapter 5</a>.</li>
+<li>
+<em>Information Theory</em> (“information-theory”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=237" class="external-link">Chapter 6</a>.</li>
+<li>
+<em>Linear Algebra</em> (“linear-algebra”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=259" class="external-link">Chapter 7</a>.</li>
+<li>
+<em>Optimization</em> (“optimization”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=305" class="external-link">Chapter 8</a>.</li>
+<li>
+<em>Linear Discriminant Analysis</em> (“linear-discriminant”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=353" class="external-link">Chapter 9</a>.</li>
+<li>
+<em>Logistic Regression</em> (“logistic-regression”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=369" class="external-link">Chapter 10</a>.</li>
+<li>
+<em>Linear Regression</em> (“linear-regression”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=401" class="external-link">Chapter 11</a>.</li>
+<li>
+<em>Generalized Linear Models</em> (“glms”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=445" class="external-link">Chapter 12</a>.</li>
+<li>
+<em>Neural Networks for Tabular Data</em> (“neural-nets-tabular”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=455" class="external-link">Chapter 13</a>.</li>
+<li>
+<em>Neural Networks for Images</em> (“neural-nets-images”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=497" class="external-link">Chapter 14</a>.</li>
+<li>
+<em>Neural Networks for Sequences</em> (“neural-nets-sequences”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=533" class="external-link">Chapter 15</a>.</li>
+<li>
+<em>Exemplar-based Methods</em> (“exemplar-methods”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=577" class="external-link">Chapter 16</a>.</li>
+<li>
+<em>Kernel Methods</em> (“kernel-methods”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=597" class="external-link">Chapter 17</a>.</li>
+<li>
+<em>Trees, Forests, Bagging, and Boosting</em> (“trees-forests-boosting”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=633" class="external-link">Chapter 18</a>.</li>
+<li>
+<em>Learning with Fewer Labeled Examples</em> (“fewer-labels”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=657" class="external-link">Chapter 19</a>.</li>
+<li>
+<em>Dimensionality Reduction</em> (“dimensionality-reduction”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=687" class="external-link">Chapter 20</a>.</li>
+<li>
+<em>Clustering</em> (“clustering”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=745" class="external-link">Chapter 21</a>.</li>
+<li>
+<em>Recommender Systems</em> (“recommender-systems”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=771" class="external-link">Chapter 22</a>.</li>
+<li>
+<em>Graph Embeddings</em> (“graph-embeddings”). <a href="https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=783" class="external-link">Chapter 23</a>.
 <ol start="2" style="list-style-type: decimal">
 <li></li>
 </ol>
