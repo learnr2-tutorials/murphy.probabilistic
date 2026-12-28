@@ -1,0 +1,1158 @@
+---
+title: "Clustering"
+subtitle: "Grouping yeast genes by their expression over time, with hierarchical clustering, K-means, and Gaussian mixtures."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 21
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.cluster.hierarchy import dendrogram, fcluster, linkage
+from scipy.spatial.distance import pdist
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score, rand_score, silhouette_score
+from sklearn.mixture import GaussianMixture
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 21: Clustering](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=745) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[SciPy](https://docs.scipy.org/doc/scipy/)** and **[scikit-learn](https://scikit-learn.org/stable/)** to group 310 yeast genes by how their expression changes over time, first with hierarchical clustering and then with K-means and Gaussian mixtures, and **[Matplotlib](https://matplotlib.org/stable/)** to plot the groups. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `clustering`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Clustering"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named clustering. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Clustering\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Clustering is a very common form of unsupervised learning. The data come with no labels, and the goal is to put similar items in the same group.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, the **SciPy** tools for hierarchical clustering and pairwise distances, and the **scikit-learn** tools for K-means, Gaussian mixtures, the Rand index, and the silhouette score. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, the SciPy tools for hierarchical clustering and pairwise distances, and the scikit-learn tools for K-means, Gaussian mixtures, the Rand index, and the silhouette score. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.cluster.hierarchy import dendrogram, fcluster, linkage
+from scipy.spatial.distance import pdist
+from sklearn.cluster import KMeans
+from sklearn.metrics import adjusted_rand_score, rand_score, silhouette_score
+from sklearn.mixture import GaussianMixture
+```
+
+###
+
+**SciPy** builds the hierarchical clustering tree and draws it, while **scikit-learn** fits K-means and Gaussian mixtures and scores the results. As is often the case with unsupervised learning, it is hard to evaluate the quality of a clustering algorithm.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `clustering` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the clustering repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+clustering $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's yeast data come from a 1997 experiment by Joseph DeRisi, Vishwanath Iyer, and Patrick Brown, who used DNA microarrays to follow nearly every yeast gene as the cells ran out of sugar. Our copy is the 310-gene subset that the book's figure code downloads from [probml-data](https://github.com/probml/probml-data).
+
+## Hierarchical agglomerative clustering
+
+This section measures how far apart the genes' expression profiles are, builds a tree of clusters from those distances, and compares three ways of building it.
+
+### Exercise 1
+
+Download `yeast.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/clustering/data/yeast.csv` and save it as `data/yeast.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-1
+#| echo: false
+learnr2::question(
+  "Download yeast.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/clustering/data/yeast.csv and save it as data/yeast.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+clustering $ ls data
+yeast.csv
+```
+
+###
+
+Each row of `yeast.csv` is one gene, and each column after the first is one moment in the experiment, measured in hours. Each value is a log2 expression ratio, so 0 means no change, 1 means twice the reference level, and -1 means half.
+
+### Exercise 2
+
+Add a chunk that reads `data/yeast.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/yeast.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-2-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv")
+print(yeast.shape)
+yeast.head()
+```
+
+###
+
+The file holds 310 genes measured at 7 times, from hour 0 to hour 20.5, although the chapter describes the data as 300 genes. The gene names, such as YAL012W, are the systematic names of yeast genes, which code for the chromosome, the arm, and the position.
+
+### Exercise 3
+
+Check whether every gene name is unique. Show any rows whose name appears more than once. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-3
+#| echo: false
+learnr2::question(
+  "Check whether every gene name is unique. Show any rows whose name appears more than once. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-3-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv")
+yeast[yeast["gene"].duplicated(keep=False)].sort_values("gene")
+```
+
+###
+
+Two rows are named LAMBDA, which is not a yeast gene at all, and are most likely control spots of DNA from the lambda virus. The genes YDR258C and YDR272W were each measured twice, and each pair of profiles is similar but not identical, which shows how noisy one measurement is.
+
+### Exercise 4
+
+Use the gene names as the row labels. Show summary statistics for the expression at each time point, rounded to two decimal places. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-4
+#| echo: false
+learnr2::question(
+  "Use the gene names as the row labels. Show summary statistics for the expression at each time point, rounded to two decimal places. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-4-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+yeast.describe().round(2)
+```
+
+###
+
+At hour 0 the values sit close to zero, with a standard deviation of 0.44, but by hour 20.5 the standard deviation is 1.86 and the median gene has risen to 2.02. Most of the change comes late, as the median rises from 0.70 at hour 15.5 to 2.00 at hour 18.5.
+
+### Exercise 5
+
+Change the code to plot every gene's expression against time, as one line per gene. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-5
+#| echo: false
+learnr2::question(
+  "Change the code to plot every gene's expression against time, as one line per gene. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-5-answer
+#| echo: true
+#| fig-alt: "Line chart of expression against hours for 310 yeast genes, one thin line per gene. The lines start bunched near zero, and after hour 15.5 they fan out, most rising to between 2 and 4 and a smaller group falling to between -2 and -3."
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+hours = yeast.columns.astype(float)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(hours, yeast.T, linewidth=0.5)
+plt.show()
+```
+
+###
+
+We see that there are several kinds of genes, such as those whose expression level goes up monotonically over time (in response to a given stimulus), those whose expression level goes down monotonically, and those with more complex response patterns. With 310 lines on one plot, the kinds are hard to tell apart, which is the job for clustering.
+
+### Exercise 6
+
+Measure the Euclidean distance between every pair of gene profiles. Print the median distance, and show the five closest pairs of genes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-6
+#| echo: false
+learnr2::question(
+  "Measure the Euclidean distance between every pair of gene profiles. Print the median distance, and show the five closest pairs of genes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-6-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+i, j = np.triu_indices(len(yeast), k=1)
+pairs = pd.DataFrame({
+    "gene_1": yeast.index[i],
+    "gene_2": yeast.index[j],
+    "distance": pdist(yeast),
+})
+print("Median distance:", round(pairs["distance"].median(), 2))
+pairs.nsmallest(5, "distance").round(3)
+```
+
+###
+
+A common form of clustering is known as hierarchical agglomerative clustering or HAC. It begins with every gene in a group of its own and merges the closest pair first, here two genes only 0.211 apart, far below the median distance of 2.99.
+
+### Exercise 7
+
+Build a hierarchical clustering tree of the genes with average linkage on Euclidean distance. Cut it into 16 clusters, and show the number of genes in each cluster, largest first. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-7
+#| echo: false
+learnr2::question(
+  "Build a hierarchical clustering tree of the genes with average linkage on Euclidean distance. Cut it into 16 clusters, and show the number of genes in each cluster, largest first. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-7-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+tree = linkage(yeast, method="average")
+clusters = fcluster(tree, t=16, criterion="maxclust")
+pd.Series(clusters).value_counts().to_numpy()
+```
+
+###
+
+The chapter cuts the same tree into the same 16 clusters, but they are far from equal. Three clusters hold 174, 64, and 38 genes, and 8 of the 16 hold a single gene each.
+
+### Exercise 8
+
+Change the code to draw the tree as a dendrogram, showing only its last 16 merges. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-8
+#| echo: false
+learnr2::question(
+  "Change the code to draw the tree as a dendrogram, showing only its last 16 merges. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-8-answer
+#| echo: true
+#| fig-alt: "Dendrogram of the average-link tree of 310 yeast genes, cut to its last 16 branches. The leaves are labeled with gene counts in parentheses or single row numbers, the merges join at heights from about 2.4 to about 6.5, and the highest join splits the 64-gene branch and one lone gene from the rest."
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+tree = linkage(yeast, method="average")
+fig, ax = plt.subplots(figsize=(7, 4.5))
+dendrogram(tree, truncate_mode="lastp", p=16, ax=ax)
+plt.show()
+```
+
+###
+
+In this *dendrogram*, the highest join, at a height of about 6.5, separates the 64-gene cluster and one lone gene from all the others. By cutting this tree at different heights, we can induce a different number of (nested) clusters.
+
+### Exercise 9
+
+Cut trees built with single, complete, and average linkage into 16 clusters each. Show a table of their cluster sizes side by side, largest first. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-9
+#| echo: false
+learnr2::question(
+  "Cut trees built with single, complete, and average linkage into 16 clusters each. Show a table of their cluster sizes side by side, largest first. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-9-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+pd.DataFrame({
+    method: pd.Series(fcluster(linkage(yeast, method=method), t=16, criterion="maxclust"))
+    .value_counts()
+    .to_numpy()
+    for method in ["single", "complete", "average"]
+})
+```
+
+###
+
+Single linkage only requires that a single pair of objects be close for the two groups to be considered close together, regardless of the similarity of the other members of the group. So it chains 226 genes into one cluster, while complete linkage, which needs every pair to be close, gives the most even sizes, from 80 genes down to 1.
+
+### Exercise 10
+
+Compare the average-link and complete-link clusterings, both cut into 16 clusters. Print the Rand index and the adjusted Rand index between them, rounded to two decimal places. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-10
+#| echo: false
+learnr2::question(
+  "Compare the average-link and complete-link clusterings, both cut into 16 clusters. Print the Rand index and the adjusted Rand index between them, rounded to two decimal places. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-10-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+average = fcluster(linkage(yeast, method="average"), t=16, criterion="maxclust")
+complete = fcluster(linkage(yeast, method="complete"), t=16, criterion="maxclust")
+print("Rand index:", round(rand_score(average, complete), 2))
+print("Adjusted Rand index:", round(adjusted_rand_score(average, complete), 2))
+```
+
+###
+
+The *Rand index* is the share of gene pairs that two clusterings treat alike, either together in both or apart in both, and here it is 0.76. The adjusted Rand index of 0.42 is much lower, because it subtracts the agreement two random clusterings of the same sizes would reach by chance.
+
+### Exercise 11
+
+Change the code to plot the profiles of the genes in each of the 16 average-link clusters, one panel per cluster, with the largest cluster first. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot the profiles of the genes in each of the 16 average-link clusters, one panel per cluster, with the largest cluster first. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-11-answer
+#| echo: true
+#| fig-alt: "Grid of 16 line charts, one per average-link cluster, each showing its genes' expression against hours. The first panels hold many lines that rise late in the experiment or fall late, and the last eight panels hold a single line each."
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+hours = yeast.columns.astype(float)
+clusters = fcluster(linkage(yeast, method="average"), t=16, criterion="maxclust")
+fig, axes = plt.subplots(4, 4, figsize=(9, 7), sharex=True, sharey=True)
+for ax, k in zip(axes.flat, pd.Series(clusters).value_counts().index):
+    ax.plot(hours, yeast[clusters == k].T, linewidth=0.5)
+plt.show()
+```
+
+###
+
+The time series assigned to each cluster do indeed “look like” each other. The largest cluster rises late, the second falls late, and the single-gene clusters are genes with unusual profiles, one of them a LAMBDA control spot.
+
+### Exercise 12
+
+Finish the plot. Draw each cluster's genes in a light color with their average in black, and title each panel with its size. Add a title, a subtitle stating the main finding, axis labels with units, a source caption, light grids, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Draw each cluster's genes in a light color with their average in black, and title each panel with its size. Add a title, a subtitle stating the main finding, axis labels with units, a source caption, light grids, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: hierarchical-agglomerative-clustering-12-answer
+#| echo: true
+#| fig-alt: "Finished grid of 16 line charts of expression against hours, one per average-link cluster of yeast genes, each with its genes in light blue, its average profile in black, and its size as the panel title, from 174 genes down to 1 gene. The subtitle says that three clusters hold 276 of the 310 genes while 8 genes form clusters of their own."
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+hours = yeast.columns.astype(float)
+clusters = fcluster(linkage(yeast, method="average"), t=16, criterion="maxclust")
+sizes = pd.Series(clusters).value_counts()
+fig, axes = plt.subplots(4, 4, figsize=(9, 7.5), sharex=True, sharey=True)
+for ax, (k, n) in zip(axes.flat, sizes.items()):
+    members = yeast[clusters == k]
+    ax.plot(hours, members.T, color="C0", alpha=0.3, linewidth=0.6)
+    ax.plot(hours, members.mean(), color="black", linewidth=1.5)
+    ax.set_title(f"{n} gene" + ("s" if n > 1 else ""), fontsize=9)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+fig.suptitle("Expression of 310 Yeast Genes in 16 Average-Link Clusters", fontweight="bold")
+fig.text(0.5, 0.915, "Three clusters hold 276 of the 310 genes, while 8 genes form clusters of their own",
+         ha="center", fontsize=9.5, color="#444444")
+fig.supxlabel("Hours since the start of the experiment", y=0.04, fontsize=10)
+fig.supylabel("Expression (log2 ratio)", fontsize=10)
+fig.text(0.01, 0.01, "Source: DeRisi, Iyer, and Brown (1997), 310-gene subset from probml-data",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.05, 1, 0.92])
+plt.show()
+```
+
+###
+
+Average link clustering represents a compromise between single and complete link clustering. It tends to produce relatively compact clusters that are relatively far apart.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the expression over time of 310 yeast genes, split into the 16 clusters of an average-link tree, with each cluster's average in black. Three clusters, of 174, 64, and 38 genes, hold almost all of them, and 8 genes are left in clusters of their own.
+
+###
+
+Clustering genes and time points at once is called *biclustering*. This is widely used in bioinformatics, where the rows often represent genes and the columns represent conditions.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add hierarchical clustering of yeast genes
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: hierarchical-agglomerative-clustering-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add hierarchical clustering of yeast genes\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+clustering $ git log --oneline -3
+5d2e8a1 Add hierarchical clustering of yeast genes
+a71c3f9 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+There are actually three variants of agglomerative clustering, depending on how we define the dissimilarity between groups of objects. Average linkage is the chapter's choice, and the one this topic finished with.
+
+## K-means and mixture models
+
+This section clusters the same genes with K-means and with a Gaussian mixture, and asks how many clusters the data support.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd`. Cluster the genes with K-means into 16 clusters, with seed 0. Print the distortion, and show the number of genes in each cluster, largest first. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd. Cluster the genes with K-means into 16 clusters, with seed 0. Print the distortion, and show the number of genes in each cluster, largest first. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-1-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+kmeans = KMeans(n_clusters=16, random_state=0).fit(yeast)
+print("Distortion:", round(kmeans.inertia_, 1))
+pd.Series(kmeans.labels_).value_counts().to_numpy()
+```
+
+###
+
+K-means alternates two steps, assigning each gene to its nearest center and moving each center to the average of its genes, and the *distortion* is the total squared distance from genes to their centers, which **scikit-learn** calls the inertia. Its 16 clusters are much more even than the average-link ones, from 38 genes down to 1.
+
+### Exercise 2
+
+Run K-means with 16 clusters five times, each from a single start at randomly chosen centers, with seeds 0 to 4. Show the distortion of each run. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-2
+#| echo: false
+learnr2::question(
+  "Run K-means with 16 clusters five times, each from a single start at randomly chosen centers, with seeds 0 to 4. Show the distortion of each run. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-2-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+pd.DataFrame({
+    "seed": range(5),
+    "distortion": [
+        KMeans(n_clusters=16, init="random", n_init=1, random_state=seed).fit(yeast).inertia_
+        for seed in range(5)
+    ],
+}).round(1)
+```
+
+###
+
+The resulting clustering is sensitive to the initialization. The five runs end at distortions from 301.4 to 334.2, because each one stops at the nearest low point it finds, not the lowest one.
+
+### Exercise 3
+
+Change the code to fit K-means with 16 clusters, seed 0, keeping the best of 10 starts, each one chosen by the K-means++ method. Print its distortion. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit K-means with 16 clusters, seed 0, keeping the best of 10 starts, each one chosen by the K-means++ method. Print its distortion. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-3-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+kmeans = KMeans(n_clusters=16, n_init=10, random_state=0).fit(yeast)
+print("Distortion:", round(kmeans.inertia_, 1))
+```
+
+###
+
+K-means++ picks each new starting center from the genes, favoring genes far from the centers already chosen, and its best of 10 starts reaches 293.0. Thus points that are far away from a centroid are more likely to be picked, thus reducing the distortion.
+
+### Exercise 4
+
+Fit K-means, seed 0, best of 10 starts, for every number of clusters from 2 to 16. Show a table of the distortion for each number of clusters. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-4
+#| echo: false
+learnr2::question(
+  "Fit K-means, seed 0, best of 10 starts, for every number of clusters from 2 to 16. Show a table of the distortion for each number of clusters. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-4-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+rows = []
+for k in range(2, 17):
+    model = KMeans(n_clusters=k, n_init=10, random_state=0).fit(yeast)
+    rows.append({"clusters": k, "distortion": model.inertia_})
+pd.DataFrame(rows).round(1)
+```
+
+###
+
+The distortion falls at every step, from 1002.7 with 2 clusters to 293.0 with 16, because more centers always leave each gene closer to one of them. Thus unlike with supervised learning, we cannot use reconstruction error on a validation set as a way to select the best unsupervised model.
+
+### Exercise 5
+
+Add the silhouette score of each clustering to the table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-5
+#| echo: false
+learnr2::question(
+  "Add the silhouette score of each clustering to the table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-5-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+rows = []
+for k in range(2, 17):
+    model = KMeans(n_clusters=k, n_init=10, random_state=0).fit(yeast)
+    rows.append({
+        "clusters": k,
+        "distortion": model.inertia_,
+        "silhouette": silhouette_score(yeast, model.labels_),
+    })
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+A gene's *silhouette coefficient* compares its average distance to the genes in its own cluster with its average distance to the genes in the next closest cluster, so it is near 1 when the gene sits well inside its cluster and near 0 on a boundary. The silhouette score, the average over all genes, is highest with 2 clusters, at 0.645, and falls as clusters are added.
+
+### Exercise 6
+
+In your own words, what is the silhouette coefficient?
+
+```{r}
+#| label: k-means-and-mixture-models-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is the silhouette coefficient?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The silhouette coefficient measures how well one point fits its cluster, by comparing how close it is to the other members of its own cluster with how close it is to the nearest other cluster. It runs from -1 to 1, with values near 1 for a point deep inside its cluster and values near 0 for a point on a boundary.
+
+###
+
+The silhouette coefficient varies from -1 to +1. It can be informative to look at the individual silhouette coefficients, and not just the mean score.
+
+### Exercise 7
+
+Change the code to fit a Gaussian mixture with 3 components, with seed 0. Show the number of genes assigned to each component, and each component's mean profile, rounded to two decimal places. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-7
+#| echo: false
+learnr2::question(
+  "Change the code to fit a Gaussian mixture with 3 components, with seed 0. Show the number of genes assigned to each component, and each component's mean profile, rounded to two decimal places. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-7-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+gmm = GaussianMixture(n_components=3, random_state=0).fit(yeast)
+print(pd.Series(gmm.predict(yeast)).value_counts().sort_index())
+pd.DataFrame(gmm.means_, columns=yeast.columns).round(2)
+```
+
+###
+
+However, the assumption that all the clusters have the same spherical shape is very restrictive. A Gaussian mixture gives each component its own covariance, and here it finds 178 genes that rise to about 2.3, 65 that fall to about -2.0, and 67 that dip early and rise only at the end.
+
+### Exercise 8
+
+Add each gene's highest posterior probability of belonging to a component, and print how many genes have a highest probability below 0.9. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-8
+#| echo: false
+learnr2::question(
+  "Add each gene's highest posterior probability of belonging to a component, and print how many genes have a highest probability below 0.9. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-8-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+gmm = GaussianMixture(n_components=3, random_state=0).fit(yeast)
+top = gmm.predict_proba(yeast).max(axis=1)
+print("Genes with a highest probability below 0.9:", (top < 0.9).sum())
+print("Lowest highest probability:", round(top.min(), 2))
+```
+
+###
+
+The posterior probability of a component for a gene is its *responsibility*, and assigning each gene to its most responsible component is called *hard clustering*. Here 20 of the 310 genes have no component above 0.9, and one gene is split almost evenly, at 0.51.
+
+### Exercise 9
+
+Return to the table of K-means distortion and silhouette score for 2 to 16 clusters. Add the BIC of a Gaussian mixture with the same number of components, seed 0. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-means-and-mixture-models-9
+#| echo: false
+learnr2::question(
+  "Return to the table of K-means distortion and silhouette score for 2 to 16 clusters. Add the BIC of a Gaussian mixture with the same number of components, seed 0. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-9-answer
+#| echo: true
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+rows = []
+for k in range(2, 17):
+    model = KMeans(n_clusters=k, n_init=10, random_state=0).fit(yeast)
+    rows.append({
+        "clusters": k,
+        "distortion": model.inertia_,
+        "silhouette": silhouette_score(yeast, model.labels_),
+        "bic": GaussianMixture(n_components=k, random_state=0).fit(yeast).bic(yeast),
+    })
+scores = pd.DataFrame(rows)
+scores.round(3)
+```
+
+###
+
+**scikit-learn** reports the BIC with the sign flipped from the chapter's, so lower is better, and unlike the distortion it has a low point, at 3 components, with 3443.802. The reason this works is that each cluster is associated with a Gaussian distribution that fills a volume of the input space, rather than being a degenerate spike.
+
+### Exercise 10
+
+Change the code to plot the distortion, the silhouette score, and the BIC against the number of clusters, in three panels side by side. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: k-means-and-mixture-models-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the distortion, the silhouette score, and the BIC against the number of clusters, in three panels side by side. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-10-answer
+#| echo: true
+#| fig-alt: "Three line charts side by side against the number of clusters from 2 to 16. Distortion falls steadily, the silhouette score falls from its highest value at 2 clusters, and the BIC dips to its lowest value at 3 clusters and then climbs."
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+rows = []
+for k in range(2, 17):
+    model = KMeans(n_clusters=k, n_init=10, random_state=0).fit(yeast)
+    rows.append({
+        "clusters": k,
+        "distortion": model.inertia_,
+        "silhouette": silhouette_score(yeast, model.labels_),
+        "bic": GaussianMixture(n_components=k, random_state=0).fit(yeast).bic(yeast),
+    })
+scores = pd.DataFrame(rows)
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.8))
+for ax, column in zip(axes, ["distortion", "silhouette", "bic"]):
+    ax.plot(scores["clusters"], scores[column], marker="o")
+    ax.set_title(column)
+plt.show()
+```
+
+###
+
+Distortion has no low point to pick, while the silhouette score and the BIC each have one. The two criteria disagree, at 2 clusters against 3, and neither comes near the chapter's 16.
+
+### Exercise 11
+
+Finish the plot. Mark the best number of clusters in the silhouette and BIC panels, and give each panel a readable label. Add a title, a subtitle stating the main finding, a shared axis label, a caption giving the source, light grids, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: k-means-and-mixture-models-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the best number of clusters in the silhouette and BIC panels, and give each panel a readable label. Add a title, a subtitle stating the main finding, a shared axis label, a caption giving the source, light grids, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-means-and-mixture-models-11-answer
+#| echo: true
+#| fig-alt: "Finished set of three line charts against the number of clusters from 2 to 16, for 310 yeast genes. K-means distortion falls steadily with no low point, the K-means silhouette score is highest at 2 clusters, marked with a dashed line, and the Gaussian mixture BIC is lowest at 3 clusters, also marked, as the subtitle says."
+yeast = pd.read_csv("data/yeast.csv").set_index("gene")
+rows = []
+for k in range(2, 17):
+    model = KMeans(n_clusters=k, n_init=10, random_state=0).fit(yeast)
+    rows.append({
+        "clusters": k,
+        "distortion": model.inertia_,
+        "silhouette": silhouette_score(yeast, model.labels_),
+        "bic": GaussianMixture(n_components=k, random_state=0).fit(yeast).bic(yeast),
+    })
+scores = pd.DataFrame(rows)
+panels = {
+    "distortion": ("K-means distortion", None),
+    "silhouette": ("K-means silhouette score (higher is better)", scores["silhouette"].idxmax()),
+    "bic": ("Gaussian mixture BIC (lower is better)", scores["bic"].idxmin()),
+}
+fig, axes = plt.subplots(1, 3, figsize=(10.5, 4.2))
+for ax, (column, (label, best)) in zip(axes, panels.items()):
+    ax.plot(scores["clusters"], scores[column], marker="o")
+    if best is not None:
+        ax.axvline(scores.loc[best, "clusters"], color="gray", linestyle="--")
+    ax.set_title(label, fontsize=9.5)
+    ax.set_xticks(range(2, 17, 2))
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+fig.suptitle("Three Ways to Choose the Number of Clusters for 310 Yeast Genes", fontweight="bold")
+fig.text(0.5, 0.88, "Distortion always falls, while the silhouette score favors 2 clusters and the BIC favors 3",
+         ha="center", fontsize=9.5, color="#444444")
+fig.supxlabel("Number of clusters", y=0.05, fontsize=10)
+fig.text(0.01, 0.01, "Source: DeRisi, Iyer, and Brown (1997), 310-gene subset from probml-data",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.06, 1, 0.89])
+plt.show()
+```
+
+###
+
+The silhouette score drops from 0.645 with 2 clusters to 0.467 with 3, while the BIC drops from 3792.466 to 3443.802. Each criterion measures something different, so the number of clusters is a choice to defend, not a fact to look up.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: k-means-and-mixture-models-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows three ways of scoring clusterings of the 310 yeast genes, for 2 to 16 clusters. K-means distortion falls steadily, so it never picks a number, while the silhouette score is best at 2 clusters and the Gaussian mixture BIC is best at 3.
+
+###
+
+Note that we are free to permute the labels in a mixture model without changing the likelihood. This is called the label switching problem, and is an example of non-identifiability of the parameters.
+
+## Summary
+
+This tutorial covered [Chapter 21: Clustering](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=745) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **SciPy** and **scikit-learn** to group 310 yeast genes by how their expression changes over time, first with hierarchical clustering and then with K-means and Gaussian mixtures, and **Matplotlib** to plot the groups.
+
+For more, see the **scikit-learn** user guide on [clustering](https://scikit-learn.org/stable/modules/clustering.html), which compares many methods, and its example on [choosing the number of clusters with silhouette analysis](https://scikit-learn.org/stable/auto_examples/cluster/plot_kmeans_silhouette_analysis.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `clustering` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your clustering repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/clustering/blob/main/work.qmd
+```
+
+###
+
+Your page clusters the same genes three ways and gets three different answers, 16 uneven clusters from average linkage, 2 from the silhouette score, and 3 from the BIC. K-means is optimizing a non-convex objective, and hence needs to be initialized carefully.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/clustering/work.html
+```
+
+###
+
+The chapter also covers *spectral clustering*, which clusters the points of a similarity graph using the eigenvectors of its Laplacian, and finds clusters of any shape where K-means finds only round ones.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "clustering")
+```

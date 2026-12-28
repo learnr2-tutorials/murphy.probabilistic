@@ -1,0 +1,1217 @@
+---
+title: "Recommender Systems"
+subtitle: "Predicting ratings by matrix factorization, and learning from clicks by balancing exploration and exploitation."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 22
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 22: Recommender Systems](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=771) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[NumPy](https://numpy.org/doc/stable/)** and **[pandas](https://pandas.pydata.org/docs/)** to predict movie ratings by matrix factorization and to simulate a recommender that learns from clicks, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `recommender-systems`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Recommender Systems"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named recommender-systems. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Recommender Systems\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A recommender system suggests items, such as movies, books, or ads, to each user, based on what that user and others have done before. Such systems are widely used by various internet companies, such as Facebook, Amazon, Netflix, Google, etc.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+```
+
+###
+
+Everything in this tutorial is written directly in **NumPy**, because the models are small enough to fit by hand. Larger systems use libraries built for the job, such as **[implicit](https://benfred.github.io/implicit/)** for implicit feedback or **[PyTorch](https://pytorch.org/docs/stable/)** for neural recommenders.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `recommender-systems` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the recommender-systems repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+recommender-systems $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's examples use the Netflix Prize data and the MovieLens ratings, neither of which may be passed on freely. So the ratings in this tutorial are simulated, made the way the chapter's own model says ratings arise, which lets us check what the model recovers against the truth.
+
+## Explicit feedback and matrix factorization
+
+This section predicts the missing entries of a ratings matrix, first from averages, then from a low-rank factorization, and looks at what the factors learn.
+
+### Exercise 1
+
+Download `ratings.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/recommender-systems/data/ratings.csv` and save it as `data/ratings.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-1
+#| echo: false
+learnr2::question(
+  "Download ratings.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/recommender-systems/data/ratings.csv and save it as data/ratings.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+recommender-systems $ ls data
+ratings.csv
+```
+
+###
+
+Each row of `ratings.csv` is one rating, from 1 to 5, that one simulated user gave one simulated movie. A rating is *explicit feedback*, because the user tells the system directly how much they liked the item.
+
+### Exercise 2
+
+Add a chunk that reads `data/ratings.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/ratings.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-2-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+print(ratings.shape)
+ratings.head()
+```
+
+###
+
+The file holds 9,664 ratings, one row for each pair of a user and a movie that user rated. The `set` column already splits the ratings into training and test sets, and `genre` describes each movie, although no model in this section uses it.
+
+### Exercise 3
+
+Change the code to print the number of users and of movies, and the share of all user-movie pairs that have a rating. Show how many ratings are in each set. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-3
+#| echo: false
+learnr2::question(
+  "Change the code to print the number of users and of movies, and the share of all user-movie pairs that have a rating. Show how many ratings are in each set. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-3-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+n_users = ratings["user"].nunique()
+n_movies = ratings["movie"].nunique()
+print("Users:", n_users, "Movies:", n_movies)
+print("Share of pairs rated:", round(len(ratings) / (n_users * n_movies), 3))
+ratings["set"].value_counts()
+```
+
+###
+
+Typically this matrix will be very large but very sparse, since most users will not provide any feedback on most items. Here 500 users and 150 movies make 75,000 pairs, and only 12.9% of them have a rating.
+
+### Exercise 4
+
+Change the code to show summary statistics for the number of ratings per user and the number of ratings per movie, side by side. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-4
+#| echo: false
+learnr2::question(
+  "Change the code to show summary statistics for the number of ratings per user and the number of ratings per movie, side by side. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-4-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+pd.DataFrame({
+    "per_user": ratings.groupby("user").size().describe(),
+    "per_movie": ratings.groupby("movie").size().describe(),
+}).round(1)
+```
+
+###
+
+The median user rated 14 movies but one rated 129, and the most popular movie has 487 ratings against 12 for the least. Real ratings data are lopsided in the same way, so the model knows far more about some users and movies than others.
+
+### Exercise 5
+
+Change the code to split the ratings into the training and test sets. Predict every test rating with the average training rating, and print the root mean squared error of those predictions. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-5
+#| echo: false
+learnr2::question(
+  "Change the code to split the ratings into the training and test sets. Predict every test rating with the average training rating, and print the root mean squared error of those predictions. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-5-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+train = ratings[ratings["set"] == "train"]
+test = ratings[ratings["set"] == "test"]
+mu = train["rating"].mean()
+print("Average training rating:", round(mu, 3))
+print("Test RMSE:", round(np.sqrt(np.mean((mu - test["rating"]) ** 2)), 3))
+```
+
+###
+
+The *root mean squared error*, or RMSE, is the typical size of a miss, on the scale of the ratings themselves. Guessing 3.454 for everyone misses by 1.112 stars, the number every later model has to beat.
+
+### Exercise 6
+
+Add a user effect and a movie effect to that prediction. Make the user effect the user's average deviation from the training mean, and the movie effect the movie's average remaining deviation, each with 5 added to the count before dividing. Print the test RMSE. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-6
+#| echo: false
+learnr2::question(
+  "Add a user effect and a movie effect to that prediction. Make the user effect the user's average deviation from the training mean, and the movie effect the movie's average remaining deviation, each with 5 added to the count before dividing. Print the test RMSE. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-6-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+train = ratings[ratings["set"] == "train"]
+test = ratings[ratings["set"] == "test"]
+mu = train["rating"].mean()
+user_effect = (train["rating"] - mu).groupby(train["user"]).sum() / (train.groupby("user").size() + 5)
+movie_effect = ((train["rating"] - mu - train["user"].map(user_effect)).groupby(train["movie"]).sum()
+                / (train.groupby("movie").size() + 5))
+
+def baseline(df):
+    return mu + df["user"].map(user_effect) + df["movie"].map(movie_effect)
+
+def rmse(pred, df):
+    return np.sqrt(np.mean((pred - df["rating"]) ** 2))
+
+print("Test RMSE:", round(rmse(baseline(test), test), 3))
+```
+
+###
+
+The effects capture the fact that some users rate everything low and others high, and that some movies are liked by almost everyone. Adding 5 to each count pulls the effect of a user or movie with few ratings toward zero, which is the chapter's ℓ2 penalty in its simplest form, and the test RMSE falls to 1.036.
+
+### Exercise 7
+
+Put the training ratings, minus their baseline predictions, into a users-by-movies matrix with zeros where a rating is missing. Keep its best rank-2 approximation by the SVD, add it to the baseline, and print the test RMSE. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-7
+#| echo: false
+learnr2::question(
+  "Put the training ratings, minus their baseline predictions, into a users-by-movies matrix with zeros where a rating is missing. Keep its best rank-2 approximation by the SVD, add it to the baseline, and print the test RMSE. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-7-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+train = ratings[ratings["set"] == "train"]
+test = ratings[ratings["set"] == "test"]
+mu = train["rating"].mean()
+user_effect = (train["rating"] - mu).groupby(train["user"]).sum() / (train.groupby("user").size() + 5)
+movie_effect = ((train["rating"] - mu - train["user"].map(user_effect)).groupby(train["movie"]).sum()
+                / (train.groupby("movie").size() + 5))
+
+def baseline(df):
+    return mu + df["user"].map(user_effect) + df["movie"].map(movie_effect)
+
+def rmse(pred, df):
+    return np.sqrt(np.mean((pred - df["rating"]) ** 2))
+
+residual = np.zeros((500, 150))
+residual[train["user"], train["movie"]] = train["rating"] - baseline(train)
+U, s, Vt = np.linalg.svd(residual, full_matrices=False)
+low_rank = U[:, :2] * s[:2] @ Vt[:2]
+print("Test RMSE:", round(rmse(baseline(test) + low_rank[test["user"], test["movie"]], test), 3))
+```
+
+###
+
+For simplicity, we fit this using SVD applied to the dense ratings matrix, where we replace missing values with 0. The test RMSE improves to 0.943, but the nearly 90% of entries filled with zeros pull every prediction toward the baseline.
+
+### Exercise 8
+
+Replace the SVD with a fit to the observed ratings only. Fit 2 latent factors for each user and each movie to the same residuals by alternating least squares, with a penalty of 1, 20 rounds, and starting factors drawn with seed 0. Print the test RMSE. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-8
+#| echo: false
+learnr2::question(
+  "Replace the SVD with a fit to the observed ratings only. Fit 2 latent factors for each user and each movie to the same residuals by alternating least squares, with a penalty of 1, 20 rounds, and starting factors drawn with seed 0. Print the test RMSE. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-8-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+train = ratings[ratings["set"] == "train"]
+test = ratings[ratings["set"] == "test"]
+mu = train["rating"].mean()
+user_effect = (train["rating"] - mu).groupby(train["user"]).sum() / (train.groupby("user").size() + 5)
+movie_effect = ((train["rating"] - mu - train["user"].map(user_effect)).groupby(train["movie"]).sum()
+                / (train.groupby("movie").size() + 5))
+
+def baseline(df):
+    return mu + df["user"].map(user_effect) + df["movie"].map(movie_effect)
+
+def rmse(pred, df):
+    return np.sqrt(np.mean((pred - df["rating"]) ** 2))
+
+def factorize(k, penalty=1, rounds=20, seed=0):
+    rng = np.random.default_rng(seed)
+    U = rng.normal(0, 0.1, (500, k))
+    V = rng.normal(0, 0.1, (150, k))
+    users, movies = train["user"].to_numpy(), train["movie"].to_numpy()
+    residual = (train["rating"] - baseline(train)).to_numpy()
+    for _ in range(rounds):
+        for u in range(500):
+            W, r = V[movies[users == u]], residual[users == u]
+            U[u] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+        for m in range(150):
+            W, r = U[users[movies == m]], residual[movies == m]
+            V[m] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+    return U, V
+
+def predict(df, U, V):
+    return baseline(df) + np.sum(U[df["user"]] * V[df["movie"]], axis=1)
+
+U, V = factorize(2)
+print("Test RMSE:", round(rmse(predict(test, U, V), test), 3))
+```
+
+###
+
+*Alternating least squares* holds the movie factors fixed and solves a small ridge regression for each user, then swaps roles, so each step fits only the ratings that exist. Fitting the observed ratings alone brings the test RMSE down to 0.815, against 0.943 for the zero-filled SVD.
+
+### Exercise 9
+
+Change the code to fit factorizations with every number of factors from 1 to 8. Show a table of each one's training and test RMSE. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-9
+#| echo: false
+learnr2::question(
+  "Change the code to fit factorizations with every number of factors from 1 to 8. Show a table of each one's training and test RMSE. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-9-answer
+#| echo: true
+ratings = pd.read_csv("data/ratings.csv")
+train = ratings[ratings["set"] == "train"]
+test = ratings[ratings["set"] == "test"]
+mu = train["rating"].mean()
+user_effect = (train["rating"] - mu).groupby(train["user"]).sum() / (train.groupby("user").size() + 5)
+movie_effect = ((train["rating"] - mu - train["user"].map(user_effect)).groupby(train["movie"]).sum()
+                / (train.groupby("movie").size() + 5))
+
+def baseline(df):
+    return mu + df["user"].map(user_effect) + df["movie"].map(movie_effect)
+
+def rmse(pred, df):
+    return np.sqrt(np.mean((pred - df["rating"]) ** 2))
+
+def factorize(k, penalty=1, rounds=20, seed=0):
+    rng = np.random.default_rng(seed)
+    U = rng.normal(0, 0.1, (500, k))
+    V = rng.normal(0, 0.1, (150, k))
+    users, movies = train["user"].to_numpy(), train["movie"].to_numpy()
+    residual = (train["rating"] - baseline(train)).to_numpy()
+    for _ in range(rounds):
+        for u in range(500):
+            W, r = V[movies[users == u]], residual[users == u]
+            U[u] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+        for m in range(150):
+            W, r = U[users[movies == m]], residual[movies == m]
+            V[m] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+    return U, V
+
+def predict(df, U, V):
+    return baseline(df) + np.sum(U[df["user"]] * V[df["movie"]], axis=1)
+
+rows = []
+for k in range(1, 9):
+    U, V = factorize(k)
+    rows.append({"factors": k, "train_rmse": rmse(predict(train, U, V), train),
+                 "test_rmse": rmse(predict(test, U, V), test)})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+Training error falls with every factor added, from 0.778 to 0.407, but test error is lowest with 2 factors, at 0.815, the true number in the simulation. Each extra factor fits noise in the 7,741 training ratings, the same overfitting that a too-flexible polynomial shows.
+
+### Exercise 10
+
+Change the code to fit the 2-factor model again and make a scatter plot of the 150 movies, placing each movie at its two latent factors. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-10
+#| echo: false
+learnr2::question(
+  "Change the code to fit the 2-factor model again and make a scatter plot of the 150 movies, placing each movie at its two latent factors. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-10-answer
+#| echo: true
+#| fig-alt: "Scatter plot of 150 movies placed at their two latent factors. The points spread in a rough ring around the center, with denser patches at the top, the lower left, the bottom, and the right."
+ratings = pd.read_csv("data/ratings.csv")
+train = ratings[ratings["set"] == "train"]
+mu = train["rating"].mean()
+user_effect = (train["rating"] - mu).groupby(train["user"]).sum() / (train.groupby("user").size() + 5)
+movie_effect = ((train["rating"] - mu - train["user"].map(user_effect)).groupby(train["movie"]).sum()
+                / (train.groupby("movie").size() + 5))
+
+def baseline(df):
+    return mu + df["user"].map(user_effect) + df["movie"].map(movie_effect)
+
+def factorize(k, penalty=1, rounds=20, seed=0):
+    rng = np.random.default_rng(seed)
+    U = rng.normal(0, 0.1, (500, k))
+    V = rng.normal(0, 0.1, (150, k))
+    users, movies = train["user"].to_numpy(), train["movie"].to_numpy()
+    residual = (train["rating"] - baseline(train)).to_numpy()
+    for _ in range(rounds):
+        for u in range(500):
+            W, r = V[movies[users == u]], residual[users == u]
+            U[u] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+        for m in range(150):
+            W, r = U[users[movies == m]], residual[movies == m]
+            V[m] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+    return U, V
+
+U, V = factorize(2)
+fig, ax = plt.subplots(figsize=(6, 5))
+ax.scatter(V[:, 0], V[:, 1])
+plt.show()
+```
+
+###
+
+Users are embedded into the same spaces as movies. The movies are not spread evenly but bunch into a few denser patches, a structure the model found from ratings alone.
+
+### Exercise 11
+
+Finish the plot. Color each movie by its genre, which the model never saw. Add a title, a subtitle stating the main finding, axis labels, a legend, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Color each movie by its genre, which the model never saw. Add a title, a subtitle stating the main finding, axis labels, a legend, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: explicit-feedback-and-matrix-factorization-11-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of 150 movies at their two learned latent factors, colored by genre. Action movies sit at the top, comedies at the right, documentaries at the bottom, and dramas at the lower left, with little overlap, as the subtitle says, even though genre was not used to fit the model."
+ratings = pd.read_csv("data/ratings.csv")
+train = ratings[ratings["set"] == "train"]
+mu = train["rating"].mean()
+user_effect = (train["rating"] - mu).groupby(train["user"]).sum() / (train.groupby("user").size() + 5)
+movie_effect = ((train["rating"] - mu - train["user"].map(user_effect)).groupby(train["movie"]).sum()
+                / (train.groupby("movie").size() + 5))
+
+def baseline(df):
+    return mu + df["user"].map(user_effect) + df["movie"].map(movie_effect)
+
+def factorize(k, penalty=1, rounds=20, seed=0):
+    rng = np.random.default_rng(seed)
+    U = rng.normal(0, 0.1, (500, k))
+    V = rng.normal(0, 0.1, (150, k))
+    users, movies = train["user"].to_numpy(), train["movie"].to_numpy()
+    residual = (train["rating"] - baseline(train)).to_numpy()
+    for _ in range(rounds):
+        for u in range(500):
+            W, r = V[movies[users == u]], residual[users == u]
+            U[u] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+        for m in range(150):
+            W, r = U[users[movies == m]], residual[movies == m]
+            V[m] = np.linalg.solve(W.T @ W + penalty * np.eye(k), W.T @ r)
+    return U, V
+
+U, V = factorize(2)
+genre = ratings.drop_duplicates("movie").set_index("movie")["genre"].sort_index()
+fig, ax = plt.subplots(figsize=(6.5, 5.2))
+for name in sorted(genre.unique()):
+    ax.scatter(V[genre == name, 0], V[genre == name, 1], label=name.title(), alpha=0.8)
+fig.suptitle("Learned Latent Factors of 150 Movies", fontweight="bold")
+ax.set_title("Movies of each genre cluster together, though the model saw only ratings",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Latent factor 1")
+ax.set_ylabel("Latent factor 2")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: simulated ratings, 500 users and 150 movies with 2 true factors",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The chapter's MovieLens example finds the same thing in real data, where a user's top predicted movies share genres with their favorites, though the model never saw a genre. The axes themselves have no fixed meaning, because rotating both the user and movie factors leaves every prediction unchanged.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot places each of the 150 movies at the two latent factors that matrix factorization learned from the ratings, with one color per genre. Movies of the same genre sit together in four groups that overlap only a little, even though the model was never told any genre.
+
+###
+
+This kind of model is called *probabilistic matrix factorization* when the noise around each prediction is given a Gaussian distribution. The Netflix Prize winners used an ensemble of models, and a key component was the method of this section.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add matrix factorization of ratings
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: explicit-feedback-and-matrix-factorization-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add matrix factorization of ratings\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+recommender-systems $ git log --oneline -3
+6b1f0d4 Add matrix factorization of ratings
+c38a9e2 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The oldest approach to recommendation, *collaborative filtering*, predicts a user's rating of an item from the ratings that similar users gave it. Matrix factorization is a form of it, since each user's predictions borrow from the ratings of users with similar factors.
+
+## Implicit feedback and exploration
+
+This section simulates a recommender that learns which of five videos users click, and compares strategies that explore in different ways.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd`. Give five videos click probabilities of 2%, 4%, 6%, 8%, and 10%. Print the expected clicks per 1,000 users from showing a random video, and from always showing the best one. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: implicit-feedback-and-exploration-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd. Give five videos click probabilities of 2%, 4%, 6%, 8%, and 10%. Print the expected clicks per 1,000 users from showing a random video, and from always showing the best one. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-1-answer
+#| echo: true
+click_rates = np.array([0.02, 0.04, 0.06, 0.08, 0.10])
+print("Random video:", round(1000 * click_rates.mean()), "clicks per 1,000 users")
+print("Best video:", round(1000 * click_rates.max()), "clicks per 1,000 users")
+```
+
+###
+
+More generally, we would like to learn from the implicit feedback that users give just by interacting with a system. A click is implicit feedback, and here the gap between 60 and 100 clicks per 1,000 users is what a recommender gains by learning which video is best.
+
+### Exercise 2
+
+Write a function that simulates 200 runs, seed 0, each showing one video to each of 5,000 users in turn and recording clicks. Use a greedy strategy: after trying each video once, show the one with the highest click rate so far. Print the clicks per 1,000 users. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: implicit-feedback-and-exploration-2
+#| echo: false
+learnr2::question(
+  "Write a function that simulates 200 runs, seed 0, each showing one video to each of 5,000 users in turn and recording clicks. Use a greedy strategy: after trying each video once, show the one with the highest click rate so far. Print the clicks per 1,000 users. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-2-answer
+#| echo: true
+click_rates = np.array([0.02, 0.04, 0.06, 0.08, 0.10])
+
+def simulate(strategy, runs=200, users=5000, seed=0):
+    rng = np.random.default_rng(seed)
+    shows = np.zeros((runs, 5))
+    clicks = np.zeros((runs, 5))
+    shown = np.zeros((runs, users), dtype=int)
+    clicked = np.zeros((runs, users), dtype=bool)
+    for t in range(users):
+        rate = np.where(shows > 0, clicks / np.maximum(shows, 1), np.inf)
+        video = (rate + 1e-9 * rng.random((runs, 5))).argmax(axis=1)
+        click = rng.random(runs) < click_rates[video]
+        shows[np.arange(runs), video] += 1
+        clicks[np.arange(runs), video] += click
+        shown[:, t], clicked[:, t] = video, click
+    return shown, clicked
+
+shown, clicked = simulate("greedy")
+print("Greedy clicks per 1,000 users:", round(1000 * clicked.mean(), 1))
+```
+
+###
+
+An interesting “twist” to recommender systems that does not arise in other kinds of prediction problems is the fact that the data that the system is trained on is a consequence of recommendations made by earlier versions of the system. The greedy recommender gets 72.9 clicks per 1,000 users, better than random but far short of 100, because it learns only about the videos it chooses to show.
+
+### Exercise 3
+
+Change the code to count, over the 200 runs, which video the greedy strategy showed most often to the last 500 users. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: implicit-feedback-and-exploration-3
+#| echo: false
+learnr2::question(
+  "Change the code to count, over the 200 runs, which video the greedy strategy showed most often to the last 500 users. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-3-answer
+#| echo: true
+click_rates = np.array([0.02, 0.04, 0.06, 0.08, 0.10])
+
+def simulate(strategy, runs=200, users=5000, seed=0):
+    rng = np.random.default_rng(seed)
+    shows = np.zeros((runs, 5))
+    clicks = np.zeros((runs, 5))
+    shown = np.zeros((runs, users), dtype=int)
+    clicked = np.zeros((runs, users), dtype=bool)
+    for t in range(users):
+        rate = np.where(shows > 0, clicks / np.maximum(shows, 1), np.inf)
+        video = (rate + 1e-9 * rng.random((runs, 5))).argmax(axis=1)
+        click = rng.random(runs) < click_rates[video]
+        shows[np.arange(runs), video] += 1
+        clicks[np.arange(runs), video] += click
+        shown[:, t], clicked[:, t] = video, click
+    return shown, clicked
+
+shown, clicked = simulate("greedy")
+favorite = [np.bincount(row, minlength=5).argmax() for row in shown[:, -500:]]
+pd.Series(click_rates[favorite], name="click_rate").value_counts().sort_index()
+```
+
+###
+
+The greedy strategy ends up on the best video, the one at 10%, in only 63 of the 200 runs, and it never learns whether a video it stopped showing would have done better. It is impossible to answer this counterfactual unless the system takes a chance and shows some items for which the user response is uncertain.
+
+### Exercise 4
+
+In your own words, what is the exploration-exploitation tradeoff?
+
+```{r}
+#| label: implicit-feedback-and-exploration-4
+#| echo: false
+learnr2::question(
+  "In your own words, what is the exploration-exploitation tradeoff?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The exploration-exploitation tradeoff is the choice between showing the item that looks best so far, which earns the most now, and trying items whose value is still uncertain, which may reveal something better. A recommender that never explores, like the greedy one, can get stuck on a worse item forever.
+
+###
+
+This is an example of the exploration-exploitation tradeoff. Exploring costs clicks today and pays for them later, so the question is how much to explore and when.
+
+### Exercise 5
+
+Add an epsilon-greedy strategy to the function, which shows a random video to 10% of users and acts greedily otherwise. Show the clicks per 1,000 users and the count of favorite videos for both strategies. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: implicit-feedback-and-exploration-5
+#| echo: false
+learnr2::question(
+  "Add an epsilon-greedy strategy to the function, which shows a random video to 10% of users and acts greedily otherwise. Show the clicks per 1,000 users and the count of favorite videos for both strategies. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-5-answer
+#| echo: true
+click_rates = np.array([0.02, 0.04, 0.06, 0.08, 0.10])
+
+def simulate(strategy, runs=200, users=5000, seed=0):
+    rng = np.random.default_rng(seed)
+    shows = np.zeros((runs, 5))
+    clicks = np.zeros((runs, 5))
+    shown = np.zeros((runs, users), dtype=int)
+    clicked = np.zeros((runs, users), dtype=bool)
+    for t in range(users):
+        rate = np.where(shows > 0, clicks / np.maximum(shows, 1), np.inf)
+        video = (rate + 1e-9 * rng.random((runs, 5))).argmax(axis=1)
+        if strategy == "epsilon-greedy":
+            video = np.where(rng.random(runs) < 0.1, rng.integers(0, 5, runs), video)
+        click = rng.random(runs) < click_rates[video]
+        shows[np.arange(runs), video] += 1
+        clicks[np.arange(runs), video] += click
+        shown[:, t], clicked[:, t] = video, click
+    return shown, clicked
+
+results = {}
+for strategy in ["greedy", "epsilon-greedy"]:
+    shown, clicked = simulate(strategy)
+    favorite = [np.bincount(row, minlength=5).argmax() for row in shown[:, -500:]]
+    print(strategy, "clicks per 1,000 users:", round(1000 * clicked.mean(), 1))
+    results[strategy] = pd.Series(click_rates[favorite]).value_counts()
+pd.DataFrame(results).fillna(0).astype(int).sort_index()
+```
+
+###
+
+Spending 10% of users on random videos lifts the click rate from 72.9 to 89.5 per 1,000 users, and the best video becomes the favorite in 167 of the 200 runs. The occasional random show lets a video that was unlucky early on prove itself later.
+
+### Exercise 6
+
+Add Thompson sampling to the function. Keep a beta distribution for each video's click probability, starting from a uniform one, draw one value from each video's distribution for every user, and show the video with the highest draw. Show the same results for all three strategies. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: implicit-feedback-and-exploration-6
+#| echo: false
+learnr2::question(
+  "Add Thompson sampling to the function. Keep a beta distribution for each video's click probability, starting from a uniform one, draw one value from each video's distribution for every user, and show the video with the highest draw. Show the same results for all three strategies. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-6-answer
+#| echo: true
+click_rates = np.array([0.02, 0.04, 0.06, 0.08, 0.10])
+
+def simulate(strategy, runs=200, users=5000, seed=0):
+    rng = np.random.default_rng(seed)
+    shows = np.zeros((runs, 5))
+    clicks = np.zeros((runs, 5))
+    shown = np.zeros((runs, users), dtype=int)
+    clicked = np.zeros((runs, users), dtype=bool)
+    for t in range(users):
+        if strategy == "thompson":
+            video = rng.beta(1 + clicks, 1 + shows - clicks).argmax(axis=1)
+        else:
+            rate = np.where(shows > 0, clicks / np.maximum(shows, 1), np.inf)
+            video = (rate + 1e-9 * rng.random((runs, 5))).argmax(axis=1)
+        if strategy == "epsilon-greedy":
+            video = np.where(rng.random(runs) < 0.1, rng.integers(0, 5, runs), video)
+        click = rng.random(runs) < click_rates[video]
+        shows[np.arange(runs), video] += 1
+        clicks[np.arange(runs), video] += click
+        shown[:, t], clicked[:, t] = video, click
+    return shown, clicked
+
+results = {}
+for strategy in ["greedy", "epsilon-greedy", "thompson"]:
+    shown, clicked = simulate(strategy)
+    favorite = [np.bincount(row, minlength=5).argmax() for row in shown[:, -500:]]
+    print(strategy, "clicks per 1,000 users:", round(1000 * clicked.mean(), 1))
+    results[strategy] = pd.Series(click_rates[favorite]).value_counts()
+pd.DataFrame(results).fillna(0).astype(int).sort_index()
+```
+
+###
+
+*Thompson sampling* shows each video with the probability that it is the best, given the clicks so far, so it explores a lot while it is unsure and almost stops once one video is clearly ahead. Here it settles on the best video in 193 of the 200 runs and earns 91.0 clicks per 1,000 users, the most of the three.
+
+### Exercise 7
+
+Start a new chunk below. For each strategy, compute the *regret*, the expected clicks lost by not always showing the best video, added up user by user and averaged over runs. Show it after 500, 1,000, 2,000, and 5,000 users. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: implicit-feedback-and-exploration-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk below. For each strategy, compute the regret, the expected clicks lost by not always showing the best video, added up user by user and averaged over runs. Show it after 500, 1,000, 2,000, and 5,000 users. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-7-answer
+#| echo: true
+regret = pd.DataFrame({
+    strategy: (click_rates.max() - click_rates[simulate(strategy)[0]]).cumsum(axis=1).mean(axis=0)
+    for strategy in ["greedy", "epsilon-greedy", "thompson"]
+})
+regret.index = np.arange(1, 5001)
+regret.loc[[500, 1000, 2000, 5000]].round(1)
+```
+
+###
+
+Regret counts the clicks a strategy gives up by not knowing the best video in advance. Thompson sampling trails epsilon-greedy early on, 12.9 against 10.1 after 500 users, but is ahead by 5,000 users, 43.0 against 51.3.
+
+### Exercise 8
+
+Change the code to plot each strategy's average total regret against the number of users. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: implicit-feedback-and-exploration-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot each strategy's average total regret against the number of users. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-8-answer
+#| echo: true
+#| fig-alt: "Line chart of average total regret against the number of users, from 1 to 5,000, for three strategies. The greedy line climbs steadily in a straight line, while the epsilon-greedy and Thompson sampling lines bend and stay far below it."
+regret = pd.DataFrame({
+    strategy: (click_rates.max() - click_rates[simulate(strategy)[0]]).cumsum(axis=1).mean(axis=0)
+    for strategy in ["greedy", "epsilon-greedy", "thompson"]
+})
+regret.index = np.arange(1, 5001)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+regret.plot(ax=ax)
+plt.show()
+```
+
+###
+
+Greedy regret grows in a straight line, because a run stuck on a worse video loses the same share of clicks with every user. The epsilon-greedy line keeps rising too, since it goes on showing random videos to 10% of users forever.
+
+### Exercise 9
+
+Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a legend with readable names, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: implicit-feedback-and-exploration-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a legend with readable names, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: implicit-feedback-and-exploration-9-answer
+#| echo: true
+#| fig-alt: "Finished line chart of average total regret, in expected clicks lost, against the number of users from 1 to 5,000, for the greedy, epsilon-greedy, and Thompson sampling strategies. Greedy regret climbs in a straight line to well above the others, and Thompson sampling, after running above epsilon-greedy, levels off and crosses below it at about 3,000 users, as the subtitle says."
+regret = pd.DataFrame({
+    strategy: (click_rates.max() - click_rates[simulate(strategy)[0]]).cumsum(axis=1).mean(axis=0)
+    for strategy in ["greedy", "epsilon-greedy", "thompson"]
+})
+regret.index = np.arange(1, 5001)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for strategy, label in [("greedy", "Greedy"), ("epsilon-greedy", "Epsilon-greedy (10%)"),
+                        ("thompson", "Thompson sampling")]:
+    ax.plot(regret.index, regret[strategy], label=label)
+fig.suptitle("Clicks Lost While Learning Which of Five Videos Is Best", fontweight="bold")
+ax.set_title("Greedy never stops losing, while Thompson sampling learns and levels off",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Users so far")
+ax.set_ylabel("Average total regret (expected clicks lost)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: simulation, 200 runs, click probabilities of 2% to 10%",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+In addition to needing to explore, the system may have to wait for a long time until it can detect if a change it made to its recommendation policies was beneficial. With click rates of a few percent, telling 8% from 10% takes thousands of users, which is why every line here is still rising at 5,000.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: implicit-feedback-and-exploration-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how many clicks three recommender strategies lose, on average, compared with always showing the best of five videos, as users arrive. The greedy strategy keeps losing at a steady rate, epsilon-greedy loses much less, and Thompson sampling, after a slower start, loses the least by 5,000 users.
+
+###
+
+It is common to use reinforcement learning to learn policies which optimize long-term reward. Choosing among a fixed set of items one user at a time, as here, is its simplest case, called a *multi-armed bandit*.
+
+## Summary
+
+This tutorial covered [Chapter 22: Recommender Systems](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=771) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **NumPy** and **pandas** to predict movie ratings by matrix factorization and to simulate a recommender that learns from clicks, and **Matplotlib** to plot both.
+
+For more, see Yehuda Koren, Robert Bell, and Chris Volinsky's article on [matrix factorization techniques for recommender systems](https://doi.org/10.1109/MC.2009.263), which the chapter cites for the Netflix Prize, and the free book [*Bandit Algorithms*](https://tor-lattimore.com/downloads/book/book.pdf) by Tor Lattimore and Csaba Szepesvári.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `recommender-systems` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your recommender-systems repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/recommender-systems/blob/main/work.qmd
+```
+
+###
+
+Your page uses explicit feedback in its first half and implicit feedback in its second. Clicks only ever say yes, so a model of implicit feedback has to treat an unclicked item as unknown rather than disliked.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/recommender-systems/work.html
+```
+
+###
+
+A model that knows only user and item ids fails for a new user or a new item, which the chapter calls the *cold start problem*. Side information, such as a movie's genre or a user's searches, lets a model make predictions before any ratings arrive.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "recommender-systems")
+```
