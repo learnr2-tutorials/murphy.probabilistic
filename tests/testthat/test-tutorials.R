@@ -99,7 +99,7 @@ test_that("tutorial images exist and are used", {
   for (name in tutorial_names()) {
     dir <- system.file("tutorials", name, package = "murphy.probabilistic")
     lines <- tutorial_lines(name)
-    refs <- unlist(regmatches(lines, gregexpr("images/[^)\"' ]+", lines)))
+    refs <- unlist(regmatches(lines, gregexpr("(?<![A-Za-z0-9-])images/[^)\"' ]+", lines, perl = TRUE)))
     files <- list.files(file.path(dir, "images"))
 
     for (ref in refs) {

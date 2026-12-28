@@ -15,6 +15,27 @@ An Introduction} by Kevin P. Murphy (MIT Press, 2022). Run one with
 \itemize{
 \item \code{introduction}: \emph{Introduction} (Chapter 1).
 \item \code{probability-univariate}: \emph{Probability: Univariate Models} (Chapter 2).
+\item \code{probability-multivariate}: \emph{Probability: Multivariate Models} (Chapter 3).
+\item \code{statistics}: \emph{Statistics} (Chapter 4).
+\item \code{decision-theory}: \emph{Decision Theory} (Chapter 5).
+\item \code{information-theory}: \emph{Information Theory} (Chapter 6).
+\item \code{linear-algebra}: \emph{Linear Algebra} (Chapter 7).
+\item \code{optimization}: \emph{Optimization} (Chapter 8).
+\item \code{linear-discriminant}: \emph{Linear Discriminant Analysis} (Chapter 9).
+\item \code{logistic-regression}: \emph{Logistic Regression} (Chapter 10).
+\item \code{linear-regression}: \emph{Linear Regression} (Chapter 11).
+\item \code{glms}: \emph{Generalized Linear Models} (Chapter 12).
+\item \code{neural-nets-tabular}: \emph{Neural Networks for Tabular Data} (Chapter 13).
+\item \code{neural-nets-images}: \emph{Neural Networks for Images} (Chapter 14).
+\item \code{neural-nets-sequences}: \emph{Neural Networks for Sequences} (Chapter 15).
+\item \code{exemplar-methods}: \emph{Exemplar-based Methods} (Chapter 16).
+\item \code{kernel-methods}: \emph{Kernel Methods} (Chapter 17).
+\item \code{trees-forests-boosting}: \emph{Trees, Forests, Bagging, and Boosting} (Chapter 18).
+\item \code{fewer-labels}: \emph{Learning with Fewer Labeled Examples} (Chapter 19).
+\item \code{dimensionality-reduction}: \emph{Dimensionality Reduction} (Chapter 20).
+\item \code{clustering}: \emph{Clustering} (Chapter 21).
+\item \code{recommender-systems}: \emph{Recommender Systems} (Chapter 22).
+\item \code{graph-embeddings}: \emph{Graph Embeddings} (Chapter 23).
 }
 }
 
