@@ -1,0 +1,1064 @@
+---
+title: "Linear Regression"
+subtitle: "Least squares, ridge regression, and the lasso, fit to the prostate cancer data."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 11
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.linear_model import Lasso, LassoCV, LinearRegression, Ridge
+from sklearn.model_selection import KFold
+from sklearn.preprocessing import StandardScaler
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 11: Linear Regression](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=401) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[scikit-learn](https://scikit-learn.org/stable/)** to fit least squares, ridge, and lasso regressions to the prostate cancer data, and **[Matplotlib](https://matplotlib.org/stable/)** to plot how their coefficients change with the penalty. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `linear-regression`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Linear Regression"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named linear-regression. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Linear Regression\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Linear regression predicts a real-valued output from a set of inputs, assuming that the expected output is a weighted sum of the inputs plus an offset. Because each input has its own weight, the fitted model is simple to read and quick to compute.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, along with the **scikit-learn** tools for least squares, ridge, and lasso regression, cross-validated lasso, k-fold splits, and standardizing features. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, along with the scikit-learn tools for least squares, ridge, and lasso regression, cross-validated lasso, k-fold splits, and standardizing features. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.linear_model import Lasso, LassoCV, LinearRegression, Ridge
+from sklearn.model_selection import KFold
+from sklearn.preprocessing import StandardScaler
+```
+
+###
+
+**scikit-learn** fits least squares with an SVD-based solver from **[SciPy](https://docs.scipy.org/doc/scipy/)**, which is safer than inverting a matrix directly. **[statsmodels](https://www.statsmodels.org/)** fits the same least squares model and adds standard errors and p-values for each coefficient.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `linear-regression` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the linear-regression repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-regression $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's prostate cancer examples come from *The Elements of Statistical Learning* by Hastie, Tibshirani, and Friedman, which made this dataset a standard test of regression methods. The book's notebooks read it from the companion repository [probml-data](https://github.com/probml/probml-data).
+
+## Least squares and ridge regression
+
+This section fits least squares to predict a prostate cancer marker from eight clinical measurements, and then shrinks the coefficients with ridge regression.
+
+### Exercise 1
+
+Download `prostate.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/linear-regression/data/prostate.csv` and save it as `data/prostate.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-1
+#| echo: false
+learnr2::question(
+  "Download prostate.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/linear-regression/data/prostate.csv and save it as data/prostate.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-regression $ ls data
+prostate.csv
+```
+
+###
+
+`prostate.csv` comes from a 1989 study by Thomas Stamey and colleagues of 97 men who were about to have their prostate removed. The response, `lpsa`, is the log of prostate specific antigen, a blood marker for prostate cancer.
+
+### Exercise 2
+
+Add a chunk that reads `data/prostate.csv`, prints its size and the number of men in each set, and shows the first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/prostate.csv, prints its size and the number of men in each set, and shows the first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-2-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+print(prostate.shape)
+print(prostate["set"].value_counts())
+prostate.head()
+```
+
+###
+
+Each row is one man, with eight features, the response `lpsa`, and the set he belongs to. The chapter, like *The Elements of Statistical Learning*, fits every model on the 67 training men and checks it on the 30 test men.
+
+### Exercise 3
+
+Change the code to show the count, mean, standard deviation, minimum, quartiles, and maximum of every numeric column, one row per column. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-3
+#| echo: false
+learnr2::question(
+  "Change the code to show the count, mean, standard deviation, minimum, quartiles, and maximum of every numeric column, one row per column. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-3-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+prostate.drop(columns="set").describe().T.round(2)
+```
+
+###
+
+The features are on very different scales: `age` runs from 41 to 79 years, `pgg45` from 0 to 100 percent, and `svi` is only ever 0 or 1. Four of them, the ones whose names start with l, are logs, which is why `lcavol` and `lbph` can be negative.
+
+### Exercise 4
+
+Change the code to show the correlation of each feature with `lpsa` among the training men, sorted from largest to smallest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation of each feature with lpsa among the training men, sorted from largest to smallest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-4-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+train = prostate[prostate["set"] == "train"]
+(
+    train.drop(columns="set")
+    .corr()["lpsa"]
+    .drop("lpsa")
+    .sort_values(ascending=False)
+    .round(3)
+)
+```
+
+###
+
+Every feature is positively correlated with `lpsa`, from 0.733 for `lcavol`, the log cancer volume, down to 0.228 for `age`. On its own, each one predicts a higher marker.
+
+### Exercise 5
+
+Change the code to fit a straight line that predicts `lpsa` from `lcavol` among the training men. Show the slope, the intercept, and the correlation times the ratio of the two standard deviations. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-5
+#| echo: false
+learnr2::question(
+  "Change the code to fit a straight line that predicts lpsa from lcavol among the training men. Show the slope, the intercept, and the correlation times the ratio of the two standard deviations. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-5-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+train = prostate[prostate["set"] == "train"]
+line = LinearRegression().fit(train[["lcavol"]], train["lpsa"])
+pd.DataFrame({
+    "slope": [line.coef_[0]],
+    "intercept": [line.intercept_],
+    "r_times_sd_ratio": [train["lpsa"].corr(train["lcavol"]) * train["lpsa"].std() / train["lcavol"].std()],
+}).round(3)
+```
+
+###
+
+A line fit to one input is called *simple linear regression*, and its least squares slope is the correlation times the standard deviation of the output over that of the input, 0.713 both ways here. Each extra unit of log cancer volume goes with 0.713 more units of log PSA.
+
+### Exercise 6
+
+Standardize each of the eight features to mean 0 and standard deviation 1, using all 97 men as the chapter does. Fit least squares to the training men on all eight, and show the intercept and each coefficient. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-6
+#| echo: false
+learnr2::question(
+  "Standardize each of the eight features to mean 0 and standard deviation 1, using all 97 men as the chapter does. Fit least squares to the training men on all eight, and show the intercept and each coefficient. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-6-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+ols = LinearRegression().fit(X[is_train], prostate.loc[is_train, "lpsa"])
+pd.Series(np.r_[ols.intercept_, ols.coef_], index=["intercept", *features]).round(3)
+```
+
+###
+
+These are the chapter's own *ordinary least squares* coefficients, from 2.465 for the intercept to 0.266 for `pgg45`. Yet `lcp` and `age`, which are positively correlated with `lpsa` on their own, get negative coefficients, -0.287 and -0.141, because each coefficient is the change in the output when its feature moves and all the others stay fixed.
+
+### Exercise 7
+
+Change the code to show the model's mean squared error and its R squared on the training men and on the test men. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-7
+#| echo: false
+learnr2::question(
+  "Change the code to show the model's mean squared error and its R squared on the training men and on the test men. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-7-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+ols = LinearRegression().fit(X[is_train], y[is_train])
+pd.DataFrame({
+    "mse": [np.mean((ols.predict(X[mask]) - y[mask]) ** 2) for mask in [is_train, ~is_train]],
+    "r_squared": [ols.score(X[mask], y[mask]) for mask in [is_train, ~is_train]],
+}, index=["train", "test"]).round(3)
+```
+
+###
+
+The *coefficient of determination*, R squared, is one minus the residual sum of squares over the total sum of squares, so it is 0 for a model no better than the mean and 1 for a perfect fit. Least squares explains 69.4% of the variance among the training men but only 50.3% among the test men, where its mean squared error is the chapter's 0.521.
+
+### Exercise 8
+
+Fit a ridge regression to the same standardized training data with a penalty of 10. Show its intercept and coefficients beside the least squares ones, and both models' test mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-8
+#| echo: false
+learnr2::question(
+  "Fit a ridge regression to the same standardized training data with a penalty of 10. Show its intercept and coefficients beside the least squares ones, and both models' test mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-8-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+models = {
+    "least_squares": LinearRegression().fit(X[is_train], y[is_train]),
+    "ridge_10": Ridge(alpha=10).fit(X[is_train], y[is_train]),
+}
+pd.DataFrame({
+    name: [model.intercept_, *model.coef_, np.mean((model.predict(X[~is_train]) - y[~is_train]) ** 2)]
+    for name, model in models.items()
+}, index=["intercept", *features, "test_mse"]).round(3)
+```
+
+###
+
+Ridge regression minimizes the residual sum of squares plus a penalty on the sum of squared coefficients, the same as giving each weight a Gaussian prior centered at zero. With a penalty of 10, every coefficient is the chapter's ridge value, `lcp` shrinks from -0.287 to -0.095, and the test error falls from 0.521 to 0.487.
+
+### Exercise 9
+
+Change the code to fit ridge regressions with penalties of 1, 10, 100, and 1,000, and show a table of their coefficients, one column per penalty. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-9
+#| echo: false
+learnr2::question(
+  "Change the code to fit ridge regressions with penalties of 1, 10, 100, and 1,000, and show a table of their coefficients, one column per penalty. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-9-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+pd.DataFrame(
+    {alpha: Ridge(alpha=alpha).fit(X[is_train], y[is_train]).coef_ for alpha in [1, 10, 100, 1000]},
+    index=features,
+).round(3)
+```
+
+###
+
+As the penalty grows, every coefficient is pulled toward zero. By a penalty of 1,000 every coefficient is below 0.06, and on the way there `age`, `lcp`, and `gleason` all change sign from negative to positive.
+
+### Exercise 10
+
+Change the code to fit ridge regressions with 50 penalties spread evenly on a log scale from 0.01 to 10,000, and plot each feature's coefficient against the penalty. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: least-squares-and-ridge-regression-10
+#| echo: false
+learnr2::question(
+  "Change the code to fit ridge regressions with 50 penalties spread evenly on a log scale from 0.01 to 10,000, and plot each feature's coefficient against the penalty. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-10-answer
+#| echo: true
+#| fig-alt: "Line chart of the eight ridge coefficients against penalty strength from 0.01 to 10,000 on an ordinary axis. Every line drops or rises to zero within the first few hundred units, and the rest of the plot is eight flat lines at zero."
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+alphas = np.logspace(-2, 4, 50)
+paths = pd.DataFrame(
+    [Ridge(alpha=alpha).fit(X[is_train], y[is_train]).coef_ for alpha in alphas],
+    index=alphas, columns=features,
+)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(paths, label=features)
+ax.legend()
+plt.show()
+```
+
+###
+
+Penalties from 0.01 to 10 all crowd against the left edge, where most of the shrinking happens. A log scale for the penalty spreads them out, as it did for the error rates of the previous tutorial.
+
+### Exercise 11
+
+Finish the plot. Use a log scale for the penalty, mark the penalty of 10 with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: least-squares-and-ridge-regression-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use a log scale for the penalty, mark the penalty of 10 with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: least-squares-and-ridge-regression-11-answer
+#| echo: true
+#| fig-alt: "Finished line chart of the eight ridge coefficients for the prostate data against penalty strength on a log scale from 0.01 to 10,000, with a dashed line at a penalty of 10. At the left the lines sit at their least squares values, from about 0.68 for lcavol to about -0.29 for lcp, and as the penalty grows they all shrink smoothly toward zero, none reaching it exactly, as the subtitle says."
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+alphas = np.logspace(-2, 4, 50)
+paths = pd.DataFrame(
+    [Ridge(alpha=alpha).fit(X[is_train], y[is_train]).coef_ for alpha in alphas],
+    index=alphas, columns=features,
+)
+fig, ax = plt.subplots(figsize=(7.2, 4.8))
+ax.plot(paths, label=features)
+ax.axvline(10, color="gray", linestyle="--", label="penalty of 10")
+ax.axhline(0, color="black", linewidth=0.8)
+ax.set_xscale("log")
+fig.suptitle("Ridge Coefficients by Penalty Strength for the Prostate Data", fontweight="bold")
+ax.set_title("A stronger penalty shrinks all eight coefficients toward zero, but never to exactly zero",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Penalty strength (log scale)")
+ax.set_ylabel("Coefficient (standardized features)")
+ax.legend(frameon=False, ncol=3, fontsize=8.5)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Stamey et al. (1989) prostate data, 67 training men, via probml-data",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The chapter draws the same paths against a bound on the size of the coefficients, so its plot runs the other way, from all coefficients at zero on the left to least squares on the right. Ridge shrinks most the coefficients that the data pin down least, such as those of correlated features like `lcp` and `lcavol`.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: least-squares-and-ridge-regression-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how the eight ridge regression coefficients for the prostate data change as the penalty grows from 0.01 to 10,000, on a log scale. On the left they are the least squares values, and as the penalty grows they all shrink smoothly toward zero without ever reaching it.
+
+###
+
+Pulling coefficients toward zero in this way is called *shrinkage*. The intercept is left out of the penalty, because it only sets the average level of the predictions and does not contribute to overfitting.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add least squares and ridge regression for the prostate data
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: least-squares-and-ridge-regression-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add least squares and ridge regression for the prostate data\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-regression $ git log --oneline -3
+e58b2d4 Add least squares and ridge regression for the prostate data
+91c3fa7 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Ridge makes coefficients small, but sometimes we want some of them to be exactly zero. A coefficient of exactly zero drops its feature from the model, which turns fitting into feature selection.
+
+## Lasso and its path
+
+This section fits the lasso, which sets some coefficients to exactly zero, follows its path as the penalty changes, and compares all three methods on the test men.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd` that fits a lasso regression with a penalty of 0.1 to the standardized training data. Show its intercept and coefficients, the number of coefficients that are exactly zero, and its test mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: lasso-and-its-path-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that fits a lasso regression with a penalty of 0.1 to the standardized training data. Show its intercept and coefficients, the number of coefficients that are exactly zero, and its test mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: lasso-and-its-path-1-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+lasso = Lasso(alpha=0.1).fit(X[is_train], y[is_train])
+print("Coefficients exactly zero:", (lasso.coef_ == 0).sum())
+print("Test MSE:", round(np.mean((lasso.predict(X[~is_train]) - y[~is_train]) ** 2), 3))
+pd.Series(np.r_[lasso.intercept_, lasso.coef_], index=["intercept", *features]).round(3) + 0
+```
+
+###
+
+The lasso sets `age`, `lcp`, and `gleason` to exactly zero, keeps the other five, and has the lowest test error yet, 0.453. Its penalty is the sum of the absolute values of the coefficients, which is maximum a posteriori estimation with a Laplace prior.
+
+### Exercise 2
+
+Change the code to fit lasso regressions with 100 penalties spread evenly on a log scale from 0.001 to 1. For each feature, show the largest penalty at which its coefficient is not zero, sorted from largest to smallest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: lasso-and-its-path-2
+#| echo: false
+learnr2::question(
+  "Change the code to fit lasso regressions with 100 penalties spread evenly on a log scale from 0.001 to 1. For each feature, show the largest penalty at which its coefficient is not zero, sorted from largest to smallest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: lasso-and-its-path-2-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+alphas = np.logspace(-3, 0, 100)
+paths = pd.DataFrame(
+    [Lasso(alpha=alpha).fit(X[is_train], y[is_train]).coef_ for alpha in alphas],
+    index=alphas, columns=features,
+)
+(paths != 0).apply(lambda nonzero: paths.index[nonzero].max()).sort_values(ascending=False).round(4)
+```
+
+###
+
+As the penalty falls, `lcavol` enters first, at 0.8697, then `lweight`, `svi`, `pgg45`, and `lbph`, and `gleason` comes in last, only below 0.0047. Between the points where a feature enters or leaves, each lasso coefficient changes in a straight line as the penalty changes.
+
+### Exercise 3
+
+Change the code to choose the lasso penalty from the same 100 values by 10-fold cross-validation on the training men, shuffling the folds with seed 0. Show the chosen penalty, the coefficients, and the test mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: lasso-and-its-path-3
+#| echo: false
+learnr2::question(
+  "Change the code to choose the lasso penalty from the same 100 values by 10-fold cross-validation on the training men, shuffling the folds with seed 0. Show the chosen penalty, the coefficients, and the test mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: lasso-and-its-path-3-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+lasso_cv = LassoCV(alphas=np.logspace(-3, 0, 100), cv=KFold(10, shuffle=True, random_state=0))
+lasso_cv.fit(X[is_train], y[is_train])
+print("Chosen penalty:", round(lasso_cv.alpha_, 4))
+print("Test MSE:", round(np.mean((lasso_cv.predict(X[~is_train]) - y[~is_train]) ** 2), 3))
+pd.Series(lasso_cv.coef_, index=features).round(3) + 0
+```
+
+###
+
+Cross-validation picks a penalty of 0.01, ten times smaller than 0.1, and keeps seven of the eight features, with a test error of 0.499. It chooses the penalty that predicts best, and a smaller penalty shrinks the useful coefficients less.
+
+### Exercise 4
+
+Change the code to refit least squares on only the five features that the lasso with a penalty of 0.1 kept. Show the refit coefficients and the test mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: lasso-and-its-path-4
+#| echo: false
+learnr2::question(
+  "Change the code to refit least squares on only the five features that the lasso with a penalty of 0.1 kept. Show the refit coefficients and the test mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: lasso-and-its-path-4-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+lasso = Lasso(alpha=0.1).fit(X[is_train], y[is_train])
+kept = features[lasso.coef_ != 0]
+refit = LinearRegression().fit(X.loc[is_train, kept], y[is_train])
+print("Test MSE:", round(np.mean((refit.predict(X.loc[~is_train, kept]) - y[~is_train]) ** 2), 3))
+pd.Series(refit.coef_, index=kept).round(3)
+```
+
+###
+
+Using lasso only to choose the features and least squares to estimate them is called *debiasing*, and it raises `lcavol` from 0.545 to 0.554 and `svi` from 0.164 to 0.238. Here the unshrunk refit predicts worse, 0.486 against 0.453, so the lasso's shrinkage was helping.
+
+### Exercise 5
+
+Change the code to show one table of test mean squared error for least squares, ridge with a penalty of 10, the lasso with a penalty of 0.1, and the cross-validated lasso. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: lasso-and-its-path-5
+#| echo: false
+learnr2::question(
+  "Change the code to show one table of test mean squared error for least squares, ridge with a penalty of 10, the lasso with a penalty of 0.1, and the cross-validated lasso. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: lasso-and-its-path-5-answer
+#| echo: true
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+models = {
+    "least squares": LinearRegression(),
+    "ridge, penalty 10": Ridge(alpha=10),
+    "lasso, penalty 0.1": Lasso(alpha=0.1),
+    "lasso, cross-validated": LassoCV(alphas=np.logspace(-3, 0, 100),
+                                      cv=KFold(10, shuffle=True, random_state=0)),
+}
+pd.Series({
+    name: np.mean((model.fit(X[is_train], y[is_train]).predict(X[~is_train]) - y[~is_train]) ** 2)
+    for name, model in models.items()
+}, name="test_mse").round(3)
+```
+
+###
+
+The four test errors run only from 0.453 to 0.521, a small spread for just 30 test men, so on this data the methods predict about equally well. The lasso's real advantage is a simpler model, with fewer features to measure and explain.
+
+### Exercise 6
+
+In your own words, what is the difference between ridge regression and the lasso?
+
+```{r}
+#| label: lasso-and-its-path-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is the difference between ridge regression and the lasso?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Both add a penalty on the size of the coefficients to least squares. Ridge penalizes their squares, which shrinks every coefficient toward zero but leaves them all in the model, while the lasso penalizes their absolute values, which sets some coefficients to exactly zero and so selects features.
+
+###
+
+The lasso's penalty has corners where a coefficient is zero, and the best fit often lands on one of them. The corners correspond to sparse solutions, which lie on the coordinate axes.
+
+### Exercise 7
+
+Change the code to plot each feature's lasso coefficient against the penalty, for the 100 penalties from 0.001 to 1. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: lasso-and-its-path-7
+#| echo: false
+learnr2::question(
+  "Change the code to plot each feature's lasso coefficient against the penalty, for the 100 penalties from 0.001 to 1. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: lasso-and-its-path-7-answer
+#| echo: true
+#| fig-alt: "Line chart of the eight lasso coefficients against penalty strength from 0.001 to 1 on an ordinary axis. The lines change quickly near the left edge, and by a penalty of about 0.5 only one line, lcavol, is above zero before it too reaches zero near 0.9."
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+alphas = np.logspace(-3, 0, 100)
+paths = pd.DataFrame(
+    [Lasso(alpha=alpha).fit(X[is_train], y[is_train]).coef_ for alpha in alphas],
+    index=alphas, columns=features,
+)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(paths, label=features)
+ax.legend()
+plt.show()
+```
+
+###
+
+Unlike the ridge paths, these lines hit zero and stay there, one feature at a time. Most of that happens at small penalties, so a log scale again shows the path best.
+
+### Exercise 8
+
+Finish the plot. Use a log scale for the penalty, mark the penalty of 0.1 with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: lasso-and-its-path-8
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use a log scale for the penalty, mark the penalty of 0.1 with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: lasso-and-its-path-8-answer
+#| echo: true
+#| fig-alt: "Finished line chart of the eight lasso coefficients for the prostate data against penalty strength on a log scale from 0.001 to 1, with a dashed line at a penalty of 0.1. As the penalty grows the coefficients fall to exactly zero one at a time, gleason first and lcavol last near 0.9, and five are still above zero at the dashed line, as the subtitle says."
+prostate = pd.read_csv("data/prostate.csv")
+features = prostate.columns[:8]
+X = pd.DataFrame(StandardScaler().fit_transform(prostate[features]), columns=features)
+is_train = prostate["set"] == "train"
+y = prostate["lpsa"]
+alphas = np.logspace(-3, 0, 100)
+paths = pd.DataFrame(
+    [Lasso(alpha=alpha).fit(X[is_train], y[is_train]).coef_ for alpha in alphas],
+    index=alphas, columns=features,
+)
+fig, ax = plt.subplots(figsize=(7.2, 4.8))
+ax.plot(paths, label=features)
+ax.axvline(0.1, color="gray", linestyle="--", label="penalty of 0.1")
+ax.axhline(0, color="black", linewidth=0.8)
+ax.set_xscale("log")
+fig.suptitle("Lasso Coefficients by Penalty Strength for the Prostate Data", fontweight="bold")
+ax.set_title("As the penalty grows, the lasso drops features one at a time, and lcavol is the last to go",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Penalty strength (log scale)")
+ax.set_ylabel("Coefficient (standardized features)")
+ax.legend(frameon=False, ncol=3, fontsize=8.5)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Stamey et al. (1989) prostate data, 67 training men, via probml-data",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The chapter's version of this plot runs the other way, against the size of the coefficients, so it starts with every coefficient at zero and turns them on one at a time. The order in which they turn on, `lcavol` first, is a ranking of the features by how much they help.
+
+### Exercise 9
+
+Describe what this graphic shows.
+
+```{r}
+#| label: lasso-and-its-path-9
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows how the eight lasso coefficients for the prostate data change as the penalty grows from 0.001 to 1, on a log scale. The coefficients fall to exactly zero one at a time, with five left at a penalty of 0.1 and `lcavol`, the log cancer volume, the last to go.
+
+###
+
+Least squares is also sensitive to outliers, since a point's squared error grows fast with its distance from the line. Robust regression swaps the Gaussian noise for a heavy-tailed distribution, such as the Laplace or the Student.
+
+## Summary
+
+This tutorial covered [Chapter 11: Linear Regression](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=401) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **scikit-learn** to fit least squares, ridge, and lasso regressions to the prostate cancer data, and **Matplotlib** to plot how their coefficients change with the penalty.
+
+For more, see Chapter 3 of [*The Elements of Statistical Learning*](https://hastie.su.domains/ElemStatLearn/), where the prostate data and these three methods are compared in detail, and the **scikit-learn** user guide on [linear models](https://scikit-learn.org/stable/modules/linear_model.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `linear-regression` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your linear-regression repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/linear-regression/blob/main/work.qmd
+```
+
+###
+
+Both graphics on your page are *regularization paths*, the coefficients traced out as the penalty changes. Ridge shrinks every coefficient smoothly, while the lasso drops them one at a time.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/linear-regression/work.html
+```
+
+###
+
+In many datasets, the input variables can be highly correlated with each other. Including all of them does not generally harm predictive accuracy (provided you use a suitable prior or regularizer to prevent overfitting).
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "linear-regression")
+```

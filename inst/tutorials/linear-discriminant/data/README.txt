@@ -1,0 +1,3 @@
+iris.csv: Measurements in centimeters of 150 Iris flowers (50 each of setosa, versicolor, and virginica), collected by Edgar Anderson and published by R. A. Fisher (1936). A byte-for-byte copy of inst/tutorials/introduction/data/iris.csv, which was copied from the iris.csv that ships with scikit-learn 1.10.0 (sklearn/datasets/data/iris.csv, BSD-3-Clause), with the columns named sepal_length, sepal_width, petal_length, petal_width, and species, by data-raw/make_introduction_data.py in the package's repository.
+
+The handwritten digits in the second topic are not shipped: they are the 1,797 8 by 8 images bundled with scikit-learn (sklearn.datasets.load_digits(), from the UCI Optical Recognition of Handwritten Digits data, CC BY 4.0), which load with no network.

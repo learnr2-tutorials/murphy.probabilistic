@@ -1,0 +1,1099 @@
+---
+title: "Logistic Regression"
+subtitle: "A straight-line boundary between Iris species, and how a penalty on large weights tames an overfit polynomial classifier."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 10
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from scipy.special import softmax
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss
+from sklearn.preprocessing import PolynomialFeatures
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 10: Logistic Regression](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=369) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[scikit-learn](https://scikit-learn.org/stable/)** to fit binary and multinomial logistic regressions to Iris flowers and to tame an overfit polynomial classifier with a penalty, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `logistic-regression`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Logistic Regression"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named logistic-regression. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Logistic Regression\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Logistic regression is the discriminative counterpart of the generative classifiers in the previous chapter. With two classes it is *binary logistic regression*, and with more than two it is *multinomial logistic regression*.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface and percent formatter, the softmax function from **SciPy**, and the **scikit-learn** tools for logistic regression, polynomial features, and log loss. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface and percent formatter, the softmax function from SciPy, and the scikit-learn tools for logistic regression, polynomial features, and log loss. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from scipy.special import softmax
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss
+from sklearn.preprocessing import PolynomialFeatures
+```
+
+###
+
+Since version 1.10, **scikit-learn** sets the strength of a logistic regression's penalty with one number, `alpha`, where 0 means no penalty at all. **[statsmodels](https://www.statsmodels.org/)** fits the unpenalized model too, and adds standard errors for each weight.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `logistic-regression` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the logistic-regression repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+logistic-regression $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+Unlike with linear regression, it is not possible to compute the posterior exactly for a logistic regression model. Every fit in this tutorial is therefore a single best set of weights, not a distribution over them.
+
+## Binary logistic regression
+
+This section separates Virginica flowers from the other two species with a straight line in the plane of petal length and petal width.
+
+### Exercise 1
+
+Download `iris.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/logistic-regression/data/iris.csv` and save it as `data/iris.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-1
+#| echo: false
+learnr2::question(
+  "Download iris.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/logistic-regression/data/iris.csv and save it as data/iris.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+logistic-regression $ ls data
+iris.csv
+```
+
+###
+
+This is the same `iris.csv` as in the Introduction tutorial, 150 flowers measured in centimeters. The chapter's first example uses its two petal measurements to tell Virginica flowers from the rest.
+
+### Exercise 2
+
+Add a chunk that reads `data/iris.csv` and adds a column `virginica` that is 1 for Virginica flowers and 0 for the others. Show the number of flowers and the average petal length and width in each group. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/iris.csv and adds a column virginica that is 1 for Virginica flowers and 0 for the others. Show the number of flowers and the average petal length and width in each group. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-2-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+iris.groupby("virginica").agg(
+    flowers=("species", "size"),
+    petal_length=("petal_length", "mean"),
+    petal_width=("petal_width", "mean"),
+).round(2)
+```
+
+###
+
+The 50 Virginica flowers have the longest and widest petals, 5.55 cm by 2.03 cm on average, against 2.86 cm by 0.79 cm for the other 100. Both measurements point the same way, so a model that uses both should do better than one that uses either alone.
+
+### Exercise 3
+
+Change the code to fit a logistic regression with no penalty on its weights, predicting `virginica` from petal length and petal width. Show the two weights and the bias. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit a logistic regression with no penalty on its weights, predicting virginica from petal length and petal width. Show the two weights and the bias. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-3-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+X = iris[["petal_length", "petal_width"]]
+model = LogisticRegression(alpha=0).fit(X, iris["virginica"])
+pd.DataFrame({
+    "w_length": [model.coef_[0, 0]],
+    "w_width": [model.coef_[0, 1]],
+    "bias": [model.intercept_[0]],
+}).round(2)
+```
+
+###
+
+The model's *log odds* of Virginica, also called the *logit*, is the bias plus each weight times its feature, here -45.33 plus 5.76 times length plus 10.46 times width. The sigmoid function turns that number into a probability, which is above 0.5 exactly when the log odds is above 0.
+
+### Exercise 4
+
+Change the code to add each flower's predicted class, 1 when its probability of Virginica is above 0.5. Show a table of predicted against actual class. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-4
+#| echo: false
+learnr2::question(
+  "Change the code to add each flower's predicted class, 1 when its probability of Virginica is above 0.5. Show a table of predicted against actual class. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-4-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+X = iris[["petal_length", "petal_width"]]
+model = LogisticRegression(alpha=0).fit(X, iris["virginica"])
+iris["predicted"] = model.predict(X)
+pd.crosstab(iris["virginica"], iris["predicted"])
+```
+
+###
+
+The model misses 3 Virginica flowers and wrongly flags 3 others, so the straight line where its log odds is exactly 0 cannot split the two groups cleanly. This linear plane is known as a decision boundary.
+
+### Exercise 5
+
+Change the code to add each flower's probability of Virginica. Show the petal length, petal width, species, and probability of the six flowers whose probability is closest to 0.5. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-5
+#| echo: false
+learnr2::question(
+  "Change the code to add each flower's probability of Virginica. Show the petal length, petal width, species, and probability of the six flowers whose probability is closest to 0.5. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-5-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+X = iris[["petal_length", "petal_width"]]
+model = LogisticRegression(alpha=0).fit(X, iris["virginica"])
+iris["probability"] = model.predict_proba(X)[:, 1]
+(
+    iris.assign(distance=(iris["probability"] - 0.5).abs())
+    .nsmallest(6, "distance")
+    [["petal_length", "petal_width", "species", "probability"]]
+    .round(3)
+)
+```
+
+###
+
+Three of these flowers have the very same petals, 4.8 cm by 1.8 cm, yet two are Virginica and one is Versicolor, so no boundary of any shape can get all three right. If we can perfectly separate the training examples by such a linear boundary (without making any classification errors on the training set), we say the data is linearly separable.
+
+### Exercise 6
+
+Change the code to compute the average negative log likelihood of the fitted model, from each flower's probability of its own class. Show it beside **scikit-learn**'s log loss for the same probabilities. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-6
+#| echo: false
+learnr2::question(
+  "Change the code to compute the average negative log likelihood of the fitted model, from each flower's probability of its own class. Show it beside scikit-learn's log loss for the same probabilities. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-6-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+X = iris[["petal_length", "petal_width"]]
+model = LogisticRegression(alpha=0).fit(X, iris["virginica"])
+p = model.predict_proba(X)[:, 1]
+y = iris["virginica"]
+nll = -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+print("Average negative log likelihood:", round(nll, 4))
+print("Log loss:", round(log_loss(y, p), 4))
+```
+
+###
+
+The two numbers agree, 0.0685, because log loss is another name for the average negative log likelihood, also called the *binary cross entropy*. Fitting the model by maximum likelihood means finding the weights that make this number as small as it can be.
+
+### Exercise 7
+
+Change the code to compute the gradient of the average negative log likelihood: the average over flowers of each flower's error, its probability minus its label, times its features, with a 1 in front for the bias. Show it at the fitted weights and at all-zero weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-7
+#| echo: false
+learnr2::question(
+  "Change the code to compute the gradient of the average negative log likelihood: the average over flowers of each flower's error, its probability minus its label, times its features, with a 1 in front for the bias. Show it at the fitted weights and at all-zero weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-7-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+X = iris[["petal_length", "petal_width"]]
+model = LogisticRegression(alpha=0).fit(X, iris["virginica"])
+X1 = np.column_stack([np.ones(len(X)), X])
+y = iris["virginica"].to_numpy()
+p_fitted = model.predict_proba(X)[:, 1]
+p_zero = np.full(len(y), 0.5)
+pd.DataFrame(
+    {"fitted": X1.T @ (p_fitted - y) / len(y), "zero": X1.T @ (p_zero - y) / len(y)},
+    index=["bias", "petal_length", "petal_width"],
+).round(4)
+```
+
+###
+
+At all-zero weights every probability is 0.5 and the gradient is far from zero, while at the fitted weights it is 0 to four decimal places, the mark of a minimum. The negative log likelihood is shaped like a bowl with one lowest point, so any method that follows the gradient downhill, such as the gradient descent of Chapter 8, finds the same weights.
+
+### Exercise 8
+
+Change the code to plot petal width against petal length, with one color for Virginica and one for the other flowers, and draw the decision boundary as a line. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: binary-logistic-regression-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot petal width against petal length, with one color for Virginica and one for the other flowers, and draw the decision boundary as a line. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-8-answer
+#| echo: true
+#| fig-alt: "Scatter plot of petal width against petal length for 150 Iris flowers, with Virginica in one color and the other flowers in another, and a straight line running from upper left to lower right between the two groups. A handful of flowers of each color sit on the wrong side of the line, near petals 5 cm long and 1.7 cm wide."
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+X = iris[["petal_length", "petal_width"]]
+model = LogisticRegression(alpha=0).fit(X, iris["virginica"])
+length, width = np.meshgrid(np.linspace(1, 7, 200), np.linspace(0, 2.6, 200))
+grid = pd.DataFrame({"petal_length": length.ravel(), "petal_width": width.ravel()})
+probability = model.predict_proba(grid)[:, 1].reshape(length.shape)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for label, group in iris.groupby("virginica"):
+    ax.scatter(group["petal_length"], group["petal_width"], label=label)
+ax.contour(length, width, probability, levels=[0.5], colors="gray")
+ax.legend()
+plt.show()
+```
+
+###
+
+The line runs from upper left to lower right, so a flower with shorter petals needs wider ones to be called Virginica. In general, there will be uncertainty about the correct class label, so we need to predict a probability distribution over labels, and not just decide which side of the decision boundary we are on.
+
+### Exercise 9
+
+Finish the plot. Add dashed lines where the probability of Virginica is 0.1 and 0.9, labeled with their probabilities, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: binary-logistic-regression-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add dashed lines where the probability of Virginica is 0.1 and 0.9, labeled with their probabilities, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: binary-logistic-regression-9-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of petal width against petal length for 150 Iris flowers, Virginica in one color and the other species in another, with a solid line where the probability of Virginica is 0.5 and dashed lines on either side where it is 0.1 and 0.9. The band between the dashed lines is narrow and holds the few flowers the model gets wrong, as the subtitle says that one straight line misclassifies 6 of 150 flowers."
+iris = pd.read_csv("data/iris.csv")
+iris["virginica"] = (iris["species"] == "virginica").astype(int)
+X = iris[["petal_length", "petal_width"]]
+model = LogisticRegression(alpha=0).fit(X, iris["virginica"])
+length, width = np.meshgrid(np.linspace(1, 7, 200), np.linspace(0, 2.6, 200))
+grid = pd.DataFrame({"petal_length": length.ravel(), "petal_width": width.ravel()})
+probability = model.predict_proba(grid)[:, 1].reshape(length.shape)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for label, group in iris.groupby("virginica"):
+    ax.scatter(group["petal_length"], group["petal_width"], alpha=0.7,
+               label="Virginica" if label == 1 else "Setosa or Versicolor")
+lines = ax.contour(length, width, probability, levels=[0.1, 0.5, 0.9], colors="gray",
+                   linestyles=["--", "-", "--"])
+ax.clabel(lines, fontsize=8)
+fig.suptitle("Petal Width by Petal Length, with the Probability of Virginica", fontweight="bold")
+ax.set_title("One straight line misclassifies 6 of 150 flowers, all where the classes overlap",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Petal length (cm)")
+ax.set_ylabel("Petal width (cm)")
+ax.legend(frameon=False, loc="upper left")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Fisher's Iris data (1936), as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The probability falls from 0.9 to 0.1 across a narrow band, because the two weights are large. The larger the weights, the steeper the sigmoid and the more confident the predictions.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: binary-logistic-regression-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows petal width against petal length for 150 Iris flowers, Virginica in one color and the rest in another. A straight decision boundary, with dashed lines where the probability of Virginica is 0.1 and 0.9, separates the groups, and only 6 flowers fall on the wrong side.
+
+###
+
+We can often make a problem linearly separable by preprocessing the inputs in a suitable way. Adding squares and products of the features, for example, lets a model that is linear in its weights draw curved boundaries.
+
+### Exercise 11
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add binary logistic regression for Iris petals
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: binary-logistic-regression-11
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add binary logistic regression for Iris petals\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+logistic-regression $ git log --oneline -3
+c27e9d1 Add binary logistic regression for Iris petals
+4a81f06 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Gradient descent is a first order optimization method, which means it only uses first order gradients to navigate through the loss landscape. The classic second-order method is Newton’s method.
+
+## Multinomial and regularized logistic regression
+
+This section extends logistic regression to all three Iris species, and then fits polynomial boundaries to the chapter's simulated data with and without a penalty on large weights.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd` that fits a logistic regression with the default penalty, predicting all three species from petal length and petal width. Show each species' two weights and bias, and the sum of each column over the species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that fits a logistic regression with the default penalty, predicting all three species from petal length and petal width. Show each species' two weights and bias, and the sum of each column over the species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-1-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+multi = LogisticRegression().fit(X, iris["species"])
+weights = pd.DataFrame(multi.coef_, index=multi.classes_, columns=X.columns)
+weights["bias"] = multi.intercept_
+print(weights.round(3))
+weights.sum().round(3)
+```
+
+###
+
+Multinomial logistic regression gives each class its own weights and bias, and here each column sums to zero over the three species. With a penalty on the weights, this sum-to-zero rule picks out one answer among the many sets of weights that give the same probabilities.
+
+### Exercise 2
+
+Change the code to compute, for one made-up flower whose petal is 5.0 cm long and 1.7 cm wide, each species' logit, its bias plus its weights times the flower's petals. Show the logits, their softmax, and the model's predicted probabilities. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-2
+#| echo: false
+learnr2::question(
+  "Change the code to compute, for one made-up flower whose petal is 5.0 cm long and 1.7 cm wide, each species' logit, its bias plus its weights times the flower's petals. Show the logits, their softmax, and the model's predicted probabilities. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-2-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+multi = LogisticRegression().fit(X, iris["species"])
+flower = pd.DataFrame({"petal_length": [5.0], "petal_width": [1.7]})
+logits = multi.intercept_ + multi.coef_ @ flower.to_numpy()[0]
+pd.DataFrame(
+    {"logit": logits, "softmax": softmax(logits), "predict_proba": multi.predict_proba(flower)[0]},
+    index=multi.classes_,
+).round(3)
+```
+
+###
+
+The softmax function exponentiates each logit and divides by their sum, which turns 2.102 for Versicolor and 2.502 for Virginica into probabilities of 0.401 and 0.598. Note that this model assumes the labels are mutually exclusive, i.e., there is only one true label.
+
+### Exercise 3
+
+Change the code to show a table of predicted against true species, and the number of flowers the model gets wrong. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-3
+#| echo: false
+learnr2::question(
+  "Change the code to show a table of predicted against true species, and the number of flowers the model gets wrong. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-3-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+multi = LogisticRegression().fit(X, iris["species"])
+predicted = multi.predict(X)
+print("Mistakes:", (predicted != iris["species"]).sum())
+pd.crosstab(iris["species"], predicted, colnames=["predicted"])
+```
+
+###
+
+The model gets 145 of 150 flowers right, and all 5 mistakes are between Versicolor and Virginica. Each pair of species is split by a straight line, because the difference between two classes' logits is linear in the features.
+
+### Exercise 4
+
+Download `logreg_poly.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/logistic-regression/data/logreg_poly.csv` and save it as `data/logreg_poly.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-4
+#| echo: false
+learnr2::question(
+  "Download logreg_poly.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/logistic-regression/data/logreg_poly.csv and save it as data/logreg_poly.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+logistic-regression $ ls data
+iris.csv  logreg_poly.csv
+```
+
+###
+
+`logreg_poly.csv` holds the chapter's simulated two-class data, made with the book's own code for its polynomial logistic regression figures. Each point has two features, `x0` and `x1`, and a class, 0 or 1.
+
+### Exercise 5
+
+Start a new chunk that reads `data/logreg_poly.csv`, counts the points of each class in each set, and prints the first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/logreg_poly.csv, counts the points of each class in each set, and prints the first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-5-answer
+#| echo: true
+poly = pd.read_csv("data/logreg_poly.csv")
+print(pd.crosstab(poly["set"], poly["y"]))
+poly.head()
+```
+
+###
+
+There are only 50 training points, 27 of class 0 and 23 of class 1, against 1,000 test points. With so few training points, a flexible model has plenty of room to fit noise.
+
+### Exercise 6
+
+Change the code to fit unpenalized logistic regressions to the training points on polynomial features of degree 1 and degree 2, without a constant column. Show each model's weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-6
+#| echo: false
+learnr2::question(
+  "Change the code to fit unpenalized logistic regressions to the training points on polynomial features of degree 1 and degree 2, without a constant column. Show each model's weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-6-answer
+#| echo: true
+poly = pd.read_csv("data/logreg_poly.csv")
+train = poly[poly["set"] == "train"]
+for degree in [1, 2]:
+    features = PolynomialFeatures(degree, include_bias=False)
+    model = LogisticRegression(alpha=0).fit(features.fit_transform(train[["x0", "x1"]]), train["y"])
+    print(f"Degree {degree}:", model.coef_[0].round(2))
+```
+
+###
+
+The degree 1 weights, 0.51 and 0.12, are the ones the chapter reports for this data, and the degree 2 weights are within about a tenth of its 2.28, 0.06, 11.84, 15.40, and 2.51. The largest degree 2 weight, 15.51 on the product of the two features, is thirty times the largest degree 1 weight.
+
+### Exercise 7
+
+Change the code to fit an unpenalized model on polynomial features of degree 4. Show its error rate on the training and test points, and its largest weight in absolute value. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-7
+#| echo: false
+learnr2::question(
+  "Change the code to fit an unpenalized model on polynomial features of degree 4. Show its error rate on the training and test points, and its largest weight in absolute value. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-7-answer
+#| echo: true
+poly = pd.read_csv("data/logreg_poly.csv")
+train = poly[poly["set"] == "train"]
+test = poly[poly["set"] == "test"]
+features = PolynomialFeatures(4, include_bias=False)
+X_train = features.fit_transform(train[["x0", "x1"]])
+X_test = features.transform(test[["x0", "x1"]])
+model = LogisticRegression(alpha=0, max_iter=10000).fit(X_train, train["y"])
+print("Training error rate:", (model.predict(X_train) != train["y"]).mean())
+print("Test error rate:", (model.predict(X_test) != test["y"]).mean())
+print("Largest weight:", np.abs(model.coef_).max().round(1))
+```
+
+###
+
+The degree 4 model misclassifies 12% of the training points but 36.5% of the test points, and one of its 14 weights is 415.8. This is a consequence of the ability of maximum likelihood to find weights that force the decision boundary to “wiggle” in just the right way so as to curve around the examples.
+
+### Exercise 8
+
+Refit the degree 4 model with seven penalty strengths, from 0.00001 to 10, each ten times the last. Show a table of each one's training error rate, test error rate, and largest weight in absolute value. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-8
+#| echo: false
+learnr2::question(
+  "Refit the degree 4 model with seven penalty strengths, from 0.00001 to 10, each ten times the last. Show a table of each one's training error rate, test error rate, and largest weight in absolute value. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-8-answer
+#| echo: true
+poly = pd.read_csv("data/logreg_poly.csv")
+train = poly[poly["set"] == "train"]
+test = poly[poly["set"] == "test"]
+features = PolynomialFeatures(4, include_bias=False)
+X_train = features.fit_transform(train[["x0", "x1"]])
+X_test = features.transform(test[["x0", "x1"]])
+rows = []
+for alpha in np.logspace(-5, 1, 7):
+    model = LogisticRegression(alpha=alpha, max_iter=10000).fit(X_train, train["y"])
+    rows.append({
+        "alpha": alpha,
+        "train_error": (model.predict(X_train) != train["y"]).mean(),
+        "test_error": (model.predict(X_test) != test["y"]).mean(),
+        "largest_weight": np.abs(model.coef_).max(),
+    })
+errors = pd.DataFrame(rows).round({"test_error": 3, "largest_weight": 3})
+errors
+```
+
+###
+
+One way to reduce such overfitting is to prevent the weights from becoming so large. As the penalty grows from 0.00001 to 10, the largest weight shrinks from 254.859 to 0.326 and the training error rises from 0.12 to 0.30, while the test error is lowest, 0.348, at a penalty of 0.01.
+
+### Exercise 9
+
+In your own words, what does a penalty on large weights do to a logistic regression?
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-9
+#| echo: false
+learnr2::question(
+  "In your own words, what does a penalty on large weights do to a logistic regression?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A penalty adds a cost for large weights to the negative log likelihood, so the fitted weights stay small. Small weights give a smoother boundary that fits the training points less closely but predicts new points better, up to a point.
+
+###
+
+The penalty on the sum of squared weights is called *ℓ2 regularization* or *weight decay*. It is the same as maximum a posteriori estimation with a Gaussian prior on each weight, centered at zero.
+
+### Exercise 10
+
+Change the code to plot the training and test error rates against the penalty strength. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training and test error rates against the penalty strength. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-10-answer
+#| echo: true
+#| fig-alt: "Line chart of training and test error rates against penalty strength from 0.00001 to 10. The first five penalties are squeezed against the left edge, and only the last two, 1 and 10, stand apart, where both error rates are at their highest."
+poly = pd.read_csv("data/logreg_poly.csv")
+train = poly[poly["set"] == "train"]
+test = poly[poly["set"] == "test"]
+features = PolynomialFeatures(4, include_bias=False)
+X_train = features.fit_transform(train[["x0", "x1"]])
+X_test = features.transform(test[["x0", "x1"]])
+rows = []
+for alpha in np.logspace(-5, 1, 7):
+    model = LogisticRegression(alpha=alpha, max_iter=10000).fit(X_train, train["y"])
+    rows.append({
+        "alpha": alpha,
+        "train_error": (model.predict(X_train) != train["y"]).mean(),
+        "test_error": (model.predict(X_test) != test["y"]).mean(),
+    })
+errors = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(errors["alpha"], errors["train_error"], marker="x", label="train")
+ax.plot(errors["alpha"], errors["test_error"], marker="o", label="test")
+ax.legend()
+plt.show()
+```
+
+###
+
+The penalty strengths are spaced by factors of ten, so on an ordinary axis the first five crowd against the left edge. A log scale gives each one the same room.
+
+### Exercise 11
+
+Finish the plot. Use a log scale for the penalty strength and percentages for the error rates, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use a log scale for the penalty strength and percentages for the error rates, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: multinomial-and-regularized-logistic-regression-11-answer
+#| echo: true
+#| fig-alt: "Finished line chart of training and test error rates, as percentages, against penalty strength on a log scale from 0.00001 to 10. Training error rises overall from 12% to 30% as the penalty grows, while test error dips to its lowest, about 35%, at a penalty of 0.01 and then rises to about 48%, as the subtitle says."
+poly = pd.read_csv("data/logreg_poly.csv")
+train = poly[poly["set"] == "train"]
+test = poly[poly["set"] == "test"]
+features = PolynomialFeatures(4, include_bias=False)
+X_train = features.fit_transform(train[["x0", "x1"]])
+X_test = features.transform(test[["x0", "x1"]])
+rows = []
+for alpha in np.logspace(-5, 1, 7):
+    model = LogisticRegression(alpha=alpha, max_iter=10000).fit(X_train, train["y"])
+    rows.append({
+        "alpha": alpha,
+        "train_error": (model.predict(X_train) != train["y"]).mean(),
+        "test_error": (model.predict(X_test) != test["y"]).mean(),
+    })
+errors = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(errors["alpha"], errors["train_error"], marker="x", label="Training points (50)")
+ax.plot(errors["alpha"], errors["test_error"], marker="o", label="Test points (1,000)")
+ax.set_xscale("log")
+ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+fig.suptitle("Error Rate by Penalty Strength for a Degree 4 Logistic Regression", fontweight="bold")
+ax.set_title("Test error is lowest at a moderate penalty, and heavier penalties raise both errors",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Penalty strength, alpha (log scale)")
+ax.set_ylabel("Error rate")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: the book's simulated two-class data (pyprobml logreg_poly_demo, seed 1)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The chapter draws the same curves against the inverse of the penalty, so its plot is this one turned left to right. Too little penalty overfits and too much underfits, and only the test points can show where the balance lies.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: multinomial-and-regularized-logistic-regression-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the training and test error rates of a degree 4 logistic regression as the penalty on its weights grows from 0.00001 to 10, on a log scale. Training error mostly rises, from 12% to 30%, but test error is lowest, about 35%, at a moderate penalty of 0.01.
+
+###
+
+A penalty treats every weight alike, which assumes the features are on similar scales. However, in many datasets, input features are on different scales.
+
+## Summary
+
+This tutorial covered [Chapter 10: Logistic Regression](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=369) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **scikit-learn** to fit binary and multinomial logistic regressions to Iris flowers and to tame an overfit polynomial classifier with a penalty, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [logistic regression](https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression) and its example on [regularization paths for logistic regression](https://scikit-learn.org/stable/auto_examples/linear_model/plot_logistic_path.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `logistic-regression` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your logistic-regression repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/logistic-regression/blob/main/work.qmd
+```
+
+###
+
+So far we have focused on point estimates of the parameters, either the MLE or the MAP estimate. A Bayesian logistic regression instead keeps a whole distribution over the weights, which makes its predictions less extreme far from the training data.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/logistic-regression/work.html
+```
+
+###
+
+Sometimes we have outliers in our data, which are often due to labeling errors, also called label noise. Robust versions of logistic regression limit how much a few mislabeled points can move the boundary.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "logistic-regression")
+```

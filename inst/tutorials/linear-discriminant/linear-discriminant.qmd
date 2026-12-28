@@ -1,0 +1,1177 @@
+---
+title: "Linear Discriminant Analysis"
+subtitle: "Gaussian discriminant analysis on Iris flowers, and naive Bayes against logistic regression on handwritten digits."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 9
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from sklearn.datasets import load_digits
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
+from sklearn.inspection import DecisionBoundaryDisplay
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import BernoulliNB
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 9: Linear Discriminant Analysis](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=353) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[scikit-learn](https://scikit-learn.org/stable/)** to fit Gaussian discriminant analysis to Iris flowers and to compare naive Bayes with logistic regression on handwritten digits, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `linear-discriminant`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Linear Discriminant Analysis"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named linear-discriminant. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Linear Discriminant Analysis\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Every model in this chapter is a *generative classifier*: it learns how the features of each class are spread out, and then uses Bayes' rule to turn that into a probability of each class. A *discriminative classifier*, such as logistic regression, models the probability of each class given the features directly.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface and percent formatter, along with the **scikit-learn** tools for discriminant analysis, naive Bayes, logistic regression, decision boundary plots, train and test splits, and its bundled digits. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface and percent formatter, along with the scikit-learn tools for discriminant analysis, naive Bayes, logistic regression, decision boundary plots, train and test splits, and its bundled digits. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from sklearn.datasets import load_digits
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis, QuadraticDiscriminantAnalysis
+from sklearn.inspection import DecisionBoundaryDisplay
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import BernoulliNB
+```
+
+###
+
+**scikit-learn** keeps its two Gaussian classifiers in one module and its naive Bayes classifiers in another, one for each kind of feature: binary, counts, categories, or real numbers. **[statsmodels](https://www.statsmodels.org/)** has no discriminant analysis, so **scikit-learn** is the usual home for these models in Python.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `linear-discriminant` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the linear-discriminant repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-discriminant $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+Discriminant analysis is a generative approach to classification, which requires fitting an MVN to the features. An MVN is a multivariate normal, or Gaussian, distribution, so the model fits one Gaussian to each class.
+
+## Gaussian discriminant analysis
+
+This section fits a Gaussian to the petals of each Iris species, and compares the boundaries that two versions of the model draw between the species.
+
+### Exercise 1
+
+Download `iris.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/linear-discriminant/data/iris.csv` and save it as `data/iris.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-1
+#| echo: false
+learnr2::question(
+  "Download iris.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/linear-discriminant/data/iris.csv and save it as data/iris.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-discriminant $ ls data
+iris.csv
+```
+
+###
+
+This is the same `iris.csv` as in the Introduction tutorial, 150 flowers measured in centimeters. The chapter's own example uses made-up points from three classes, and Iris petals give the same picture with real flowers.
+
+### Exercise 2
+
+Add a chunk that reads `data/iris.csv` and shows the share of flowers of each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/iris.csv and shows the share of flowers of each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-2-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris["species"].value_counts(normalize=True).round(3)
+```
+
+###
+
+The share of each class in the training data is the maximum likelihood estimate of its *prior*, the probability of the class before we see any features. Here every species has a prior of 0.333, so the prior favors none of them.
+
+### Exercise 3
+
+Change the code to show the average petal length and petal width of each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-3
+#| echo: false
+learnr2::question(
+  "Change the code to show the average petal length and petal width of each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-3-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris.groupby("species")[["petal_length", "petal_width"]].mean().round(2)
+```
+
+###
+
+Each row is the center of one class's Gaussian, its *class-conditional mean*. Setosa sits at 1.46 cm by 0.25 cm, far from Versicolor at 4.26 by 1.33 and Virginica at 5.55 by 2.03.
+
+### Exercise 4
+
+Change the code to show the covariance matrix of petal length and petal width within each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the covariance matrix of petal length and petal width within each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-4-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+iris.groupby("species")[["petal_length", "petal_width"]].cov().round(3)
+```
+
+###
+
+The three species are not spread out alike: the variance of petal length is 0.030 for Setosa but 0.305 for Virginica, ten times as much. A model that gives every species the same covariance matrix ignores this difference.
+
+### Exercise 5
+
+Fit a Gaussian classifier that gives each species its own covariance matrix, predicting species from petal length and petal width. Show a table of predicted against true species, and the number of flowers it gets wrong. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-5
+#| echo: false
+learnr2::question(
+  "Fit a Gaussian classifier that gives each species its own covariance matrix, predicting species from petal length and petal width. Show a table of predicted against true species, and the number of flowers it gets wrong. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-5-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+qda = QuadraticDiscriminantAnalysis().fit(X, iris["species"])
+predicted = qda.predict(X)
+print("Mistakes:", (predicted != iris["species"]).sum())
+pd.crosstab(iris["species"], predicted, colnames=["predicted"])
+```
+
+###
+
+With a separate covariance matrix for each class, the boundary between any two classes is a curve given by a quadratic equation in the features. Hence this is known as quadratic discriminant analysis (QDA).
+
+### Exercise 6
+
+Fit a second classifier that shares one covariance matrix across all three species. Show its table of predicted against true species, and the number of mistakes each of the two models makes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-6
+#| echo: false
+learnr2::question(
+  "Fit a second classifier that shares one covariance matrix across all three species. Show its table of predicted against true species, and the number of mistakes each of the two models makes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-6-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+qda = QuadraticDiscriminantAnalysis().fit(X, iris["species"])
+lda = LinearDiscriminantAnalysis().fit(X, iris["species"])
+print("QDA mistakes:", (qda.predict(X) != iris["species"]).sum())
+print("LDA mistakes:", (lda.predict(X) != iris["species"]).sum())
+pd.crosstab(iris["species"], lda.predict(X), colnames=["predicted"])
+```
+
+###
+
+With one shared covariance matrix, every boundary is a straight line, and the model makes 6 mistakes to the quadratic model's 3. Hence this method is called linear discriminant analysis or LDA.
+
+### Exercise 7
+
+Change the code to show both models' probability of each species for one made-up flower whose petal is 5.0 cm long and 1.7 cm wide. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-7
+#| echo: false
+learnr2::question(
+  "Change the code to show both models' probability of each species for one made-up flower whose petal is 5.0 cm long and 1.7 cm wide. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-7-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+qda = QuadraticDiscriminantAnalysis().fit(X, iris["species"])
+lda = LinearDiscriminantAnalysis().fit(X, iris["species"])
+flower = pd.DataFrame({"petal_length": [5.0], "petal_width": [1.7]})
+pd.DataFrame(
+    [qda.predict_proba(flower)[0], lda.predict_proba(flower)[0]],
+    index=["QDA", "LDA"],
+    columns=qda.classes_,
+).round(3)
+```
+
+###
+
+QDA calls this flower a coin flip, 0.504 Versicolor against 0.496 Virginica, while LDA gives Virginica 0.668. Both are *posterior* probabilities, the prior of each species combined with how well its Gaussian fits the flower.
+
+### Exercise 8
+
+Refit the shared-covariance model with priors of 0.1 for Setosa, 0.1 for Versicolor, and 0.8 for Virginica. Show its new table of predicted against true species, and how many flowers change their predicted species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-8
+#| echo: false
+learnr2::question(
+  "Refit the shared-covariance model with priors of 0.1 for Setosa, 0.1 for Versicolor, and 0.8 for Virginica. Show its new table of predicted against true species, and how many flowers change their predicted species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-8-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+lda = LinearDiscriminantAnalysis().fit(X, iris["species"])
+lda_virginica = LinearDiscriminantAnalysis(priors=[0.1, 0.1, 0.8]).fit(X, iris["species"])
+print("Flowers that change:", (lda_virginica.predict(X) != lda.predict(X)).sum())
+pd.crosstab(iris["species"], lda_virginica.predict(X), colnames=["predicted"])
+```
+
+###
+
+The new prior moves 6 flowers to Virginica, so all 50 Virginica flowers are now right but 4 Versicolor flowers are called Virginica. Thus we see that the class prior just changes the decision threshold, but not the overall shape of the decision boundary.
+
+### Exercise 9
+
+Change the code to make two side-by-side plots, one for each model with equal priors, that shade the region each model gives to each species and draw the flowers on top, colored by species. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gaussian-discriminant-analysis-9
+#| echo: false
+learnr2::question(
+  "Change the code to make two side-by-side plots, one for each model with equal priors, that shade the region each model gives to each species and draw the flowers on top, colored by species. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-9-answer
+#| echo: true
+#| fig-alt: "Two side-by-side plots of petal width against petal length for 150 Iris flowers, colored by species, over shaded regions for the species each model predicts. In the QDA panel the boundaries are curves, with a closed region around the Setosa flowers and a Virginica region that wraps around both other regions, while in the LDA panel the boundaries are two straight lines."
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+models = {
+    "QDA": QuadraticDiscriminantAnalysis().fit(X, iris["species"]),
+    "LDA": LinearDiscriminantAnalysis().fit(X, iris["species"]),
+}
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.5))
+for ax, (name, model) in zip(axes, models.items()):
+    DecisionBoundaryDisplay.from_estimator(
+        model, X, response_method="predict", target_colors=["C0", "C1", "C2"], alpha=0.3, ax=ax
+    )
+    for species, group in iris.groupby("species"):
+        ax.scatter(group["petal_length"], group["petal_width"], label=species)
+    ax.set_title(name)
+axes[0].legend()
+plt.show()
+```
+
+###
+
+In the QDA panel, the Virginica region wraps around the other two and fills the lower right corner, where no flower of any species grows. Virginica has the widest Gaussian, so QDA hands it every point that is far from all three species.
+
+### Exercise 10
+
+Finish the plot. Show petal widths from 0 cm up, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gaussian-discriminant-analysis-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show petal widths from 0 cm up, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gaussian-discriminant-analysis-10-answer
+#| echo: true
+#| fig-alt: "Finished pair of plots of petal width against petal length for 150 Iris flowers, colored by species, over the regions each model predicts, with QDA on the left and LDA on the right. QDA's curved boundaries make 3 mistakes and give Virginica the empty lower right corner, while LDA's two straight lines make 6 mistakes, as the subtitle says."
+iris = pd.read_csv("data/iris.csv")
+X = iris[["petal_length", "petal_width"]]
+models = {
+    "QDA: one covariance per species (3 mistakes)": QuadraticDiscriminantAnalysis().fit(X, iris["species"]),
+    "LDA: one shared covariance (6 mistakes)": LinearDiscriminantAnalysis().fit(X, iris["species"]),
+}
+fig, axes = plt.subplots(1, 2, figsize=(10, 4.8), sharey=True)
+for ax, (name, model) in zip(axes, models.items()):
+    DecisionBoundaryDisplay.from_estimator(
+        model, X, response_method="predict", target_colors=["C0", "C1", "C2"], alpha=0.3, ax=ax
+    )
+    for species, group in iris.groupby("species"):
+        ax.scatter(group["petal_length"], group["petal_width"], label=species.title(), alpha=0.8)
+    ax.set_ylim(0, 3.5)
+    ax.set_title(name, fontsize=10)
+    ax.set_xlabel("Petal length (cm)")
+    ax.set_ylabel("")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+axes[0].set_ylabel("Petal width (cm)")
+axes[0].legend(frameon=False, loc="upper left")
+fig.suptitle("Species Regions by Petal Length and Width for Two Gaussian Classifiers",
+             fontweight="bold")
+fig.text(0.5, 0.915, "Curved boundaries fit the flowers better, but give Virginica the empty corner far from every flower",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: Fisher's Iris data (1936), as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.92])
+plt.show()
+```
+
+###
+
+The book's own example has the same lesson on made-up data: separate covariances bend the boundaries, and a shared one straightens them. A curved boundary can follow the training flowers more closely, but with only 50 flowers per species each extra covariance matrix is one more thing to estimate.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: gaussian-discriminant-analysis-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the 150 Iris flowers by petal length and width, over the region that each of two Gaussian classifiers gives to each species. QDA, on the left, draws curved boundaries and makes 3 mistakes, but gives Virginica an empty corner far from any flower, while LDA, on the right, draws straight lines and makes 6.
+
+###
+
+A third option forces each covariance matrix to be diagonal, with no correlations, which cuts the number of parameters to estimate. However, this loses the ability to capture correlations between the features.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Gaussian discriminant analysis of Iris petals
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: gaussian-discriminant-analysis-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add Gaussian discriminant analysis of Iris petals\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-discriminant $ git log --oneline -3
+a41c7e2 Add Gaussian discriminant analysis of Iris petals
+5d03b9f Initial setup with work.qmd and .gitignore
+```
+
+###
+
+A classifier that treats the features as independent within each class makes the *naive Bayes assumption*, and is a naive Bayes classifier. The model is called “naive” since we do not expect the features to be independent, even conditional on the class label.
+
+## Naive Bayes against logistic regression
+
+This section fits a naive Bayes classifier to handwritten digits by counting pixels, and compares it with logistic regression.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd` that loads the handwritten digits bundled with **scikit-learn**, and prints the size of the pixel table and the number of images of each digit. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that loads the handwritten digits bundled with scikit-learn, and prints the size of the pixel table and the number of images of each digit. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-1-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+print(digits.data.shape)
+digits.target.value_counts().sort_index()
+```
+
+###
+
+The table has 1,797 images, each 8 by 8 pixels, flattened into 64 columns, with about 180 images of each digit. The chapter uses the much larger MNIST dataset of 28 by 28 images, which needs a download, while these smaller digits ship with **scikit-learn**.
+
+### Exercise 2
+
+Change the code to turn each pixel into 1 when its value is above 8 and 0 otherwise. Show the share of all pixels that are on, and the average number of pixels on per image. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-2
+#| echo: false
+learnr2::question(
+  "Change the code to turn each pixel into 1 when its value is above 8 and 0 otherwise. Show the share of all pixels that are on, and the average number of pixels on per image. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-2-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+print("Share of pixels on:", X.to_numpy().mean().round(3))
+print("Average pixels on per image:", X.sum(axis=1).mean().round(1))
+```
+
+###
+
+Each pixel's value runs from 0 to 16, and after the cutoff 29.3% of pixels are on, about 18.7 of the 64 in a typical image. A binary feature like this follows a Bernoulli distribution, so the model for each digit is one probability per pixel.
+
+### Exercise 3
+
+Change the code to hold out a quarter of the images as a test set, with seed 42. Print the number of training and test images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-3
+#| echo: false
+learnr2::question(
+  "Change the code to hold out a quarter of the images as a test set, with seed 42. Print the number of training and test images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-3-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+print("Training images:", len(X_train))
+print("Test images:", len(X_test))
+```
+
+###
+
+The split shuffles the images before it divides them, so the 1,347 training images and 450 test images are in random order. The first 100 training images are therefore a fair sample of all of them.
+
+### Exercise 4
+
+Change the code to compute, for each digit, the share of its training images that have each pixel on. Show the size of this table and how many of its entries are exactly 0. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute, for each digit, the share of its training images that have each pixel on. Show the size of this table and how many of its entries are exactly 0. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-4-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+theta = X_train.groupby(y_train).mean()
+print("Table size:", theta.shape)
+print("Entries exactly 0:", (theta == 0).to_numpy().sum())
+```
+
+###
+
+These 640 shares are the maximum likelihood estimates of a naive Bayes model, one for each digit and pixel. Thus we see that fitting a naive Bayes classifier is extremely simple and efficient.
+
+### Exercise 5
+
+Change the code to use those shares as each pixel's probability of being on, and compute each test image's probability under each digit. Count the test images with probability zero under their own digit, and those with probability zero under every digit. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-5
+#| echo: false
+learnr2::question(
+  "Change the code to use those shares as each pixel's probability of being on, and compute each test image's probability under each digit. Count the test images with probability zero under their own digit, and those with probability zero under every digit. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-5-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+theta = X_train.groupby(y_train).mean()
+likelihood = np.column_stack(
+    [np.where(X_test == 1, row, 1 - row).prod(axis=1) for row in theta.to_numpy()]
+)
+print("Zero under own digit:", (likelihood[np.arange(len(y_test)), y_test] == 0).sum())
+print("Zero under every digit:", (likelihood == 0).all(axis=1).sum())
+```
+
+###
+
+Because the model multiplies one probability per pixel, a single pixel that was never on for a digit in training rules that digit out. That happens to 6 test images under their own digit, and to 3 under every digit.
+
+### Exercise 6
+
+Fit a naive Bayes classifier for binary features, which uses add-one smoothing, to the training pixels. Show its accuracy on the test images. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-6
+#| echo: false
+learnr2::question(
+  "Fit a naive Bayes classifier for binary features, which uses add-one smoothing, to the training pixels. Show its accuracy on the test images. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-6-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+naive_bayes = BernoulliNB().fit(X_train, y_train)
+print("Naive Bayes test accuracy:", round(naive_bayes.score(X_test, y_test), 3))
+```
+
+###
+
+The classifier adds 1 to each digit's count of images with a pixel on and 2 to its count of images, which keeps every share away from 0 and 1. This is called add-one smoothing or Laplace smoothing.
+
+### Exercise 7
+
+Change the code to also fit a logistic regression to the same training pixels, and show both models' test accuracy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-7
+#| echo: false
+learnr2::question(
+  "Change the code to also fit a logistic regression to the same training pixels, and show both models' test accuracy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-7-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+naive_bayes = BernoulliNB().fit(X_train, y_train)
+logistic = LogisticRegression().fit(X_train, y_train)
+print("Naive Bayes test accuracy:", round(naive_bayes.score(X_test, y_test), 3))
+print("Logistic regression test accuracy:", round(logistic.score(X_test, y_test), 3))
+```
+
+###
+
+Logistic regression gets 91.8% right, against 88.9% for naive Bayes. Naive Bayes is generative, a model of how each digit's pixels are produced, while logistic regression is discriminative, a direct model of the digit given the pixels.
+
+### Exercise 8
+
+In your own words, what is the difference between a generative and a discriminative classifier?
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-8
+#| echo: false
+learnr2::question(
+  "In your own words, what is the difference between a generative and a discriminative classifier?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A generative classifier models how the features of each class are produced, and then uses Bayes' rule to get the probability of each class. A discriminative classifier skips that step and models the probability of each class given the features directly.
+
+###
+
+In particular, discriminative models do not need to “waste effort” modeling the distribution of the input features. Logistic regression spends all its parameters on telling the digits apart, not on describing each one.
+
+### Exercise 9
+
+Change the code to show, for each model, the share of test images whose most likely digit has a probability above 0.99, and how many of those confident predictions are wrong. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-9
+#| echo: false
+learnr2::question(
+  "Change the code to show, for each model, the share of test images whose most likely digit has a probability above 0.99, and how many of those confident predictions are wrong. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-9-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+models = {
+    "naive Bayes": BernoulliNB().fit(X_train, y_train),
+    "logistic regression": LogisticRegression().fit(X_train, y_train),
+}
+rows = []
+for name, model in models.items():
+    confident = model.predict_proba(X_test).max(axis=1) > 0.99
+    wrong = model.predict(X_test) != y_test
+    rows.append({
+        "model": name,
+        "share_above_0.99": confident.mean(),
+        "confident_and_wrong": (confident & wrong).sum(),
+    })
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+Naive Bayes is more than 99% sure of 69.1% of the test digits and wrong about 10 of them, while logistic regression is that sure of only 25.1% and wrong about none. Treating 64 neighboring pixels as independent counts the same evidence again and again, which makes naive Bayes far too sure of itself.
+
+### Exercise 10
+
+Change the code to refit both models on the first 20, 50, 100, 200, and 500 training images, and on all 1,347. Show a table of each model's test accuracy at each training size. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-10
+#| echo: false
+learnr2::question(
+  "Change the code to refit both models on the first 20, 50, 100, 200, and 500 training images, and on all 1,347. Show a table of each model's test accuracy at each training size. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-10-answer
+#| echo: true
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+rows = []
+for n in [20, 50, 100, 200, 500, 1347]:
+    naive_bayes = BernoulliNB().fit(X_train[:n], y_train[:n])
+    logistic = LogisticRegression().fit(X_train[:n], y_train[:n])
+    rows.append({
+        "n_train": n,
+        "naive_bayes": naive_bayes.score(X_test, y_test),
+        "logistic": logistic.score(X_test, y_test),
+    })
+curve = pd.DataFrame(rows).round(3)
+curve
+```
+
+###
+
+Logistic regression is ahead at every size, from 57.6% against 51.3% with 20 images to 91.8% against 88.9% with all of them. Naive Bayes is no better with all 1,347 images than with 500, while logistic regression is still climbing.
+
+### Exercise 11
+
+Change the code to plot both models' test accuracy against the number of training images. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-11
+#| echo: false
+learnr2::question(
+  "Change the code to plot both models' test accuracy against the number of training images. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-11-answer
+#| echo: true
+#| fig-alt: "Line chart of test accuracy against the number of training images, from 20 to 1,347, for naive Bayes and logistic regression. Both lines rise steeply over the first few hundred images and then flatten, and the logistic regression line sits above the naive Bayes line throughout."
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+rows = []
+for n in [20, 50, 100, 200, 500, 1347]:
+    naive_bayes = BernoulliNB().fit(X_train[:n], y_train[:n])
+    logistic = LogisticRegression().fit(X_train[:n], y_train[:n])
+    rows.append({
+        "n_train": n,
+        "naive_bayes": naive_bayes.score(X_test, y_test),
+        "logistic": logistic.score(X_test, y_test),
+    })
+curve = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(curve["n_train"], curve["naive_bayes"], marker="o", label="naive Bayes")
+ax.plot(curve["n_train"], curve["logistic"], marker="s", label="logistic regression")
+ax.legend()
+plt.show()
+```
+
+###
+
+The first four sizes crowd into the left sixth of the plot, where most of the change happens. A log scale for the number of training images spreads them out.
+
+### Exercise 12
+
+Finish the plot. Use a log scale for the number of training images and percentages for accuracy, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Use a log scale for the number of training images and percentages for accuracy, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: naive-bayes-against-logistic-regression-12-answer
+#| echo: true
+#| fig-alt: "Finished line chart of test accuracy, as a percentage, against the number of training images on a log scale, for naive Bayes and logistic regression. Logistic regression is more accurate at every size, and naive Bayes levels off near 89% after 500 images while logistic regression keeps rising to about 92%, as the subtitle says."
+digits = load_digits(as_frame=True)
+X = (digits.data > 8).astype(int)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, digits.target, test_size=0.25, random_state=42
+)
+rows = []
+for n in [20, 50, 100, 200, 500, 1347]:
+    naive_bayes = BernoulliNB().fit(X_train[:n], y_train[:n])
+    logistic = LogisticRegression().fit(X_train[:n], y_train[:n])
+    rows.append({
+        "n_train": n,
+        "naive_bayes": naive_bayes.score(X_test, y_test),
+        "logistic": logistic.score(X_test, y_test),
+    })
+curve = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(curve["n_train"], curve["naive_bayes"], marker="o", label="Naive Bayes (generative)")
+ax.plot(curve["n_train"], curve["logistic"], marker="s", label="Logistic regression (discriminative)")
+ax.set_xscale("log")
+ax.set_xticks(curve["n_train"], labels=[f"{n:,}" for n in curve["n_train"]])
+ax.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
+fig.suptitle("Test Accuracy by Number of Training Images", fontweight="bold")
+ax.set_title("Logistic regression wins at every size, and naive Bayes stops improving near 89%",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Training images (log scale)")
+ax.set_ylabel("Test accuracy (450 images)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: scikit-learn's handwritten digits (UCI), pixels on above 8 of 16",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Generative classifiers are often very easy to fit. Naive Bayes fit by counting, but its independence assumption caps how well it can do, and logistic regression keeps gaining from every extra image.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: naive-bayes-against-logistic-regression-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the test accuracy of naive Bayes and logistic regression as the number of training images grows from 20 to 1,347, on a log scale. Logistic regression is more accurate at every size, and naive Bayes levels off near 89% while logistic regression reaches about 92%.
+
+###
+
+Sometimes a new example arrives with some of its features missing, such as a smudged pixel. In a generative classifier, we can handle this situation by marginalizing out the missing values.
+
+## Summary
+
+This tutorial covered [Chapter 9: Linear Discriminant Analysis](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=353) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **scikit-learn** to fit Gaussian discriminant analysis to Iris flowers and to compare naive Bayes with logistic regression on handwritten digits, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [linear and quadratic discriminant analysis](https://scikit-learn.org/stable/modules/lda_qda.html) and on [naive Bayes](https://scikit-learn.org/stable/modules/naive_bayes.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `linear-discriminant` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your linear-discriminant repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/linear-discriminant/blob/main/work.qmd
+```
+
+###
+
+All three classifiers on your page give the same form of answer, a probability for each class. LDA and naive Bayes both turn out to have the same form as multinomial logistic regression, but they fit the joint likelihood of features and labels rather than the conditional likelihood of labels given features, so they can give different answers.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/linear-discriminant/work.html
+```
+
+###
+
+In a generative classifier, each class's parameters are estimated on their own. In contrast, in discriminative models, all the parameters interact, so the whole model must be retrained if we add a new class.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "linear-discriminant")
+```
