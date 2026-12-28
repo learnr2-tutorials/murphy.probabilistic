@@ -1,0 +1,1075 @@
+---
+title: "Linear Algebra"
+subtitle: "Eigenvectors and whitening of heights and weights, and low-rank approximations of a photo with the SVD."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 7
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_sample_image
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 7: Linear Algebra](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=259) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[NumPy](https://numpy.org/doc/stable/)** and **[pandas](https://pandas.pydata.org/docs/)** to find the eigenvectors of a covariance matrix and to whiten heights and weights, the singular value decomposition to compress a photo bundled with **[scikit-learn](https://scikit-learn.org/stable/)**, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `linear-algebra`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Linear Algebra"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named linear-algebra. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Linear Algebra\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Linear algebra is the study of matrices and vectors. Every dataset in the book is a matrix, with one row per example and one column per feature, so its tools appear in every later chapter.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, along with the **scikit-learn** function that loads its bundled sample photos. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, along with the scikit-learn function that loads its bundled sample photos. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_sample_image
+```
+
+###
+
+**NumPy**'s `linalg` module holds every decomposition in this tutorial, the eigenvalue decomposition and the singular value decomposition among them. **[SciPy](https://docs.scipy.org/doc/scipy/)** has a larger `linalg` module of its own, with more decompositions and solvers for sparse matrices.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `linear-algebra` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the linear-algebra repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-algebra $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The heights and weights come from [probml-data](https://github.com/probml/probml-data), the repository the book's notebooks download their data from. The photo ships with **scikit-learn**, so it needs no download.
+
+## Eigenvectors, covariance and whitening
+
+This section finds the eigenvectors of the covariance matrix of men's heights and weights, and uses them to whiten the data.
+
+### Exercise 1
+
+Download `height_weight.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/linear-algebra/data/height_weight.csv` and save it as `data/height_weight.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-1
+#| echo: false
+learnr2::question(
+  "Download height_weight.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/linear-algebra/data/height_weight.csv and save it as data/height_weight.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-algebra $ ls data
+height_weight.csv
+```
+
+###
+
+`height_weight.csv` holds the sex, height in inches, and weight in pounds of 210 adults, the data of the chapter's figure on whitening. The book's notebook reads it from a MATLAB file in probml-data, and this copy is the same numbers as a CSV.
+
+### Exercise 2
+
+Start a new chunk that reads `data/height_weight.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/height_weight.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-2-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+print(hw.shape)
+hw.head()
+```
+
+###
+
+Each row is one person, and with `sex` set aside the two measurements form a matrix of 210 rows and 2 columns. Heights are whole inches and weights whole pounds.
+
+### Exercise 3
+
+Change the code to show the number of people of each sex and their average height and weight. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-3
+#| echo: false
+learnr2::question(
+  "Change the code to show the number of people of each sex and their average height and weight. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-3-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+hw.groupby("sex").agg(
+    count=("height_in", "size"),
+    height_in=("height_in", "mean"),
+    weight_lb=("weight_lb", "mean"),
+).round(1)
+```
+
+###
+
+The 73 men average 71.7 inches and 175.6 pounds, against 65.1 inches and 129.7 pounds for the 137 women. The chapter's figure uses the men alone, so that the data form one cloud rather than two.
+
+### Exercise 4
+
+Change the code to keep only the men's heights and weights. Show the covariance matrix of the two, and print their correlation. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-4
+#| echo: false
+learnr2::question(
+  "Change the code to keep only the men's heights and weights. Show the covariance matrix of the two, and print their correlation. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-4-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+print("Correlation:", round(men["height_in"].corr(men["weight_lb"]), 2))
+men.cov().round(2)
+```
+
+###
+
+The covariance matrix is *symmetric*, with the variances on its diagonal, 9.78 for height and 1049.66 for weight, and the covariance, 47.59, in both corners off it. The correlation of 0.47 says that taller men tend to weigh more, but loosely.
+
+### Exercise 5
+
+Change the code to find the eigenvalues and eigenvectors of the covariance matrix. Show each eigenvalue next to its eigenvector, largest eigenvalue first. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-5
+#| echo: false
+learnr2::question(
+  "Change the code to find the eigenvalues and eigenvectors of the covariance matrix. Show each eigenvalue next to its eigenvector, largest eigenvalue first. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-5-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+vals, vecs = np.linalg.eigh(men.cov())
+vals, vecs = vals[::-1], vecs[:, ::-1]
+pd.DataFrame({"eigenvalue": vals, "height_in": vecs[0], "weight_lb": vecs[1]}).round(3)
+```
+
+###
+
+The eigenvectors determine the orientation of the ellipse, and the eigenvalues determine how elongated it is. The first eigenvector points almost entirely along weight, because the weights, in pounds, spread far more than the heights, in inches.
+
+### Exercise 6
+
+Change the code to compare the trace of the covariance matrix with the sum of its eigenvalues, and its determinant with their product. Also print its condition number, the largest eigenvalue divided by the smallest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-6
+#| echo: false
+learnr2::question(
+  "Change the code to compare the trace of the covariance matrix with the sum of its eigenvalues, and its determinant with their product. Also print its condition number, the largest eigenvalue divided by the smallest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-6-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+cov = men.cov()
+vals = np.linalg.eigvalsh(cov)
+print("Condition number:", round(vals.max() / vals.min(), 2))
+pd.DataFrame({
+    "from_matrix": [np.trace(cov), np.linalg.det(cov)],
+    "from_eigenvalues": [vals.sum(), vals.prod()],
+}, index=["trace and sum", "determinant and product"]).round(2)
+```
+
+###
+
+The trace, 1059.44, is the sum of the eigenvalues, and the determinant, 8004.98, is their product. The condition number of 138.21 says the variance along the first eigenvector is 138 times that along the second, so the cloud of points is a long, thin ellipse.
+
+### Exercise 7
+
+Change the code to standardize height and weight, so that each has mean 0 and standard deviation 1, and show the covariance matrix of the standardized data. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-7
+#| echo: false
+learnr2::question(
+  "Change the code to standardize height and weight, so that each has mean 0 and standard deviation 1, and show the covariance matrix of the standardized data. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-7-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+standardized = (men - men.mean()) / men.std()
+standardized.cov().round(2)
+```
+
+###
+
+The covariance matrix of the standardized data is the correlation matrix, with the same 0.47 off the diagonal. Although standardizing forces the variance to be 1, it does not remove correlation between the columns.
+
+### Exercise 8
+
+To do that, we must whiten the data.
+
+Change the code to *PCA-whiten* the centered data: multiply it by the eigenvectors, largest eigenvalue first, then divide each new column by the square root of its eigenvalue. Show the covariance matrix of the result. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-8
+#| echo: false
+learnr2::question(
+  "To do that, we must whiten the data. Change the code to PCA-whiten the centered data: multiply it by the eigenvectors, largest eigenvalue first, then divide each new column by the square root of its eigenvalue. Show the covariance matrix of the result. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-8-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+vals, vecs = np.linalg.eigh(men.cov())
+vals, vecs = vals[::-1], vecs[:, ::-1]
+pca = pd.DataFrame((men - men.mean()).to_numpy() @ vecs / np.sqrt(vals),
+                   columns=["component_1", "component_2"])
+pca.cov().round(2)
+```
+
+###
+
+The whitened data have the identity matrix as their covariance, a variance of 1 in each column and no correlation, since -0.0 is just a rounding error a hair below zero. After the rotation onto the eigenvectors, the new columns are no longer height and weight but the two directions of the ellipse.
+
+### Exercise 9
+
+Change the code to also *ZCA-whiten* the data, by multiplying the PCA-whitened data by the transpose of the eigenvector matrix, which rotates it back. Show the first four rows of the standardized, PCA-whitened, and ZCA-whitened data side by side. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-9
+#| echo: false
+learnr2::question(
+  "Change the code to also ZCA-whiten the data, by multiplying the PCA-whitened data by the transpose of the eigenvector matrix, which rotates it back. Show the first four rows of the standardized, PCA-whitened, and ZCA-whitened data side by side. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-9-answer
+#| echo: true
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+vals, vecs = np.linalg.eigh(men.cov())
+vals, vecs = vals[::-1], vecs[:, ::-1]
+standardized = ((men - men.mean()) / men.std()).to_numpy()
+pca = (men - men.mean()).to_numpy() @ vecs / np.sqrt(vals)
+zca = pca @ vecs.T
+pd.DataFrame(np.hstack([standardized, pca, zca])[:4],
+             columns=["std_height", "std_weight", "pca_1", "pca_2", "zca_height", "zca_weight"]).round(2)
+```
+
+###
+
+The ZCA-whitened rows stay close to the standardized ones, as for the first man, at -0.92 and -1.53 against -1.49 and -1.56, while the PCA-whitened rows land somewhere else entirely. When applied to images, the ZCA transformed data vectors still look like images.
+
+### Exercise 10
+
+In your own words, what is whitening?
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-10
+#| echo: false
+learnr2::question(
+  "In your own words, what is whitening?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Whitening transforms data so that every column has variance 1 and no two columns are correlated, which makes the covariance matrix the identity. Standardizing alone fixes the variances but leaves the correlation in place.
+
+###
+
+Any rotation of white data is still white, so there are many whitening transforms, and PCA and ZCA are just two of them. PCA whitening uses the rotation onto the eigenvectors, and ZCA rotates back to keep the original axes.
+
+### Exercise 11
+
+Change the code to draw three scatter plots side by side, of the standardized, the PCA-whitened, and the ZCA-whitened data. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-11
+#| echo: false
+learnr2::question(
+  "Change the code to draw three scatter plots side by side, of the standardized, the PCA-whitened, and the ZCA-whitened data. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-11-answer
+#| echo: true
+#| fig-alt: "Three scatter plots side by side of 73 men's heights and weights: standardized, PCA-whitened, and ZCA-whitened. The standardized cloud tilts upward to the right, while the two whitened clouds show no tilt."
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+vals, vecs = np.linalg.eigh(men.cov())
+vals, vecs = vals[::-1], vecs[:, ::-1]
+standardized = ((men - men.mean()) / men.std()).to_numpy()
+pca = (men - men.mean()).to_numpy() @ vecs / np.sqrt(vals)
+zca = pca @ vecs.T
+fig, axes = plt.subplots(1, 3, figsize=(9, 3.5))
+for ax, data in zip(axes, [standardized, pca, zca]):
+    ax.scatter(data[:, 0], data[:, 1], s=12)
+plt.show()
+```
+
+###
+
+The standardized cloud still tilts upward, the 0.47 correlation that standardizing leaves in place, while neither whitened cloud tilts. Each panel stretches its axes differently, so shapes are hard to compare until both axes of every panel use the same scale.
+
+### Exercise 12
+
+Finish the plot. Give each panel equal scales on both axes and a title, number the first four men in each panel, and add axis labels, an overall title, a subtitle stating the main finding, a caption giving the source, light grids, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Give each panel equal scales on both axes and a title, number the first four men in each panel, and add axis labels, an overall title, a subtitle stating the main finding, a caption giving the source, light grids, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: eigenvectors-covariance-and-whitening-12-answer
+#| echo: true
+#| fig-alt: "Three scatter plots side by side, with equal axis scales, of 73 men's heights and weights after standardizing, PCA whitening, and ZCA whitening, with the first four men numbered 1 to 4. The standardized cloud tilts upward and neither whitened cloud tilts, and the numbered men sit in nearly the same places in the standardized and ZCA panels but elsewhere in the PCA panel, as the subtitle says."
+hw = pd.read_csv("data/height_weight.csv")
+men = hw[hw["sex"] == "male"][["height_in", "weight_lb"]]
+vals, vecs = np.linalg.eigh(men.cov())
+vals, vecs = vals[::-1], vecs[:, ::-1]
+standardized = ((men - men.mean()) / men.std()).to_numpy()
+pca = (men - men.mean()).to_numpy() @ vecs / np.sqrt(vals)
+zca = pca @ vecs.T
+panels = [
+    ("Standardized", standardized, "Height (standardized)", "Weight (standardized)"),
+    ("PCA-whitened", pca, "First component", "Second component"),
+    ("ZCA-whitened", zca, "Height (whitened)", "Weight (whitened)"),
+]
+fig, axes = plt.subplots(1, 3, figsize=(9.5, 4.2))
+for ax, (title, data, xlabel, ylabel) in zip(axes, panels):
+    ax.scatter(data[:, 0], data[:, 1], s=12, alpha=0.6)
+    for i in range(4):
+        ax.annotate(str(i + 1), data[i], fontsize=11, fontweight="bold")
+    ax.set_aspect("equal", "datalim")
+    ax.set_title(title, fontsize=10)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+fig.suptitle("Heights and Weights of 73 Men, Standardized and Whitened", fontweight="bold")
+fig.text(0.5, 0.875, "Both whitenings remove the correlation, but only ZCA keeps each man near his standardized place",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: heightWeight data from probml-data, the book's companion data repository",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.88])
+plt.show()
+```
+
+###
+
+With equal scales, the standardized cloud lies along the diagonal while the whitened clouds spread evenly in every direction. Men 1 to 4 sit in almost the same places in the standardized and ZCA panels, but PCA whitening rotates them to new positions.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the heights and weights of 73 men three ways: standardized, PCA-whitened, and ZCA-whitened, with the first four men numbered. The standardized cloud tilts upward, neither whitened cloud tilts, and only the ZCA panel keeps the numbered men near where they were.
+
+###
+
+The same ideas reappear for any Gaussian, whose density has elliptical contours set by the eigenvectors and eigenvalues of its covariance matrix. A small eigenvalue marks a direction of low variance, where the ellipse is narrow.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add height and weight whitening
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: eigenvectors-covariance-and-whitening-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add height and weight whitening\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+linear-algebra $ git log --oneline -3
+c42e9b7 Add height and weight whitening
+1f8a6d3 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The *power method* finds the eigenvector with the largest eigenvalue by multiplying a vector by the matrix again and again. This can be useful when the matrix is very large but sparse.
+
+## The SVD and low-rank approximation
+
+This section takes the singular value decomposition of a photo and rebuilds the photo from only a few of its pieces.
+
+### Exercise 1
+
+Start a new chunk that loads the china photo bundled with **scikit-learn** and turns it to grayscale by averaging its three color channels. Print the size of the result and its smallest and largest values. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the china photo bundled with scikit-learn and turns it to grayscale by averaging its three color channels. Print the size of the result and its smallest and largest values. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-1-answer
+#| echo: true
+photo = load_sample_image("china.jpg").mean(axis=2)
+print(photo.shape)
+print(photo.min(), photo.max())
+```
+
+###
+
+The grayscale photo is a matrix of 427 rows and 640 columns of pixels, each a brightness from 0 for black to 255 for white. Daniel Buechele took the photo, of a tower above a lake, and **scikit-learn** ships it under a Creative Commons license.
+
+### Exercise 2
+
+Change the code to show the rank of the photo's matrix. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the rank of the photo's matrix. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-2-answer
+#| echo: true
+photo = load_sample_image("china.jpg").mean(axis=2)
+np.linalg.matrix_rank(photo)
+```
+
+###
+
+A matrix's *rank* counts how many of its columns are linearly independent, and it always equals the count of independent rows. At 427, the photo has full rank, so no row of pixels is a combination of the others.
+
+### Exercise 3
+
+Change the code to take the singular value decomposition of the photo, and show its 10 largest singular values. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-3
+#| echo: false
+learnr2::question(
+  "Change the code to take the singular value decomposition of the photo, and show its 10 largest singular values. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-3-answer
+#| echo: true
+photo = load_sample_image("china.jpg").mean(axis=2)
+U, s, Vt = np.linalg.svd(photo, full_matrices=False)
+s[:10].round()
+```
+
+###
+
+We now discuss the SVD, which generalizes EVD to rectangular matrices. It writes the photo as a product of three matrices, one of left singular vectors, a diagonal one of singular values, here from 83442 down, and one of right singular vectors.
+
+### Exercise 4
+
+Change the code to multiply the three matrices back together, and print the largest absolute difference between the result and the photo. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-4
+#| echo: false
+learnr2::question(
+  "Change the code to multiply the three matrices back together, and print the largest absolute difference between the result and the photo. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-4-answer
+#| echo: true
+photo = load_sample_image("china.jpg").mean(axis=2)
+U, s, Vt = np.linalg.svd(photo, full_matrices=False)
+print("Largest difference:", np.abs(U * s @ Vt - photo).max())
+```
+
+###
+
+The difference is a tiny fraction of one brightness level, the rounding error of the computer's arithmetic, so the decomposition rebuilds the photo exactly. Every real matrix has an SVD, whatever its shape, while only some square matrices have an eigenvalue decomposition.
+
+### Exercise 5
+
+Change the code to rebuild the photo from only its first k singular values and vectors, for k of 1, 2, 5, 10, 20, 50, and 100. For each, show how many numbers it stores, that count as a share of the photo's pixels, and its relative error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-5
+#| echo: false
+learnr2::question(
+  "Change the code to rebuild the photo from only its first k singular values and vectors, for k of 1, 2, 5, 10, 20, 50, and 100. For each, show how many numbers it stores, that count as a share of the photo's pixels, and its relative error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-5-answer
+#| echo: true
+photo = load_sample_image("china.jpg").mean(axis=2)
+U, s, Vt = np.linalg.svd(photo, full_matrices=False)
+rows = []
+for k in [1, 2, 5, 10, 20, 50, 100]:
+    approx = U[:, :k] * s[:k] @ Vt[:k]
+    stored = k * (photo.shape[0] + photo.shape[1] + 1)
+    rows.append({
+        "rank": k,
+        "numbers_stored": stored,
+        "share_of_pixels": stored / photo.size,
+        "relative_error": np.linalg.norm(photo - approx) / np.linalg.norm(photo),
+    })
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+Keeping only the largest singular values gives the best approximation of each rank, and it is called a *truncated SVD*. Rank 20 stores 21,360 numbers, 7.8% of the pixels, with a relative error of 0.136.
+
+### Exercise 6
+
+Change the code to shuffle the photo's pixels at random, with seed 0, and take the SVD of the shuffled photo. Show the 1st, 10th, 50th, and 100th singular values of the real and the shuffled photo. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-6
+#| echo: false
+learnr2::question(
+  "Change the code to shuffle the photo's pixels at random, with seed 0, and take the SVD of the shuffled photo. Show the 1st, 10th, 50th, and 100th singular values of the real and the shuffled photo. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-6-answer
+#| echo: true
+photo = load_sample_image("china.jpg").mean(axis=2)
+shuffled = np.random.default_rng(0).permutation(photo.ravel()).reshape(photo.shape)
+s = np.linalg.svd(photo, compute_uv=False)
+s_shuffled = np.linalg.svd(shuffled, compute_uv=False)
+positions = [1, 10, 50, 100]
+pd.DataFrame({
+    "position": positions,
+    "real": s[np.array(positions) - 1],
+    "shuffled": s_shuffled[np.array(positions) - 1],
+}).round()
+```
+
+###
+
+The shuffled photo has the very same pixels, yet after the first its singular values barely fall, from 3657 at the 10th to 2732 at the 100th. The real photo's fall to 738, because neighboring pixels in a real scene are alike.
+
+### Exercise 7
+
+Change the code to plot the logarithm of the first 100 singular values of the real and the shuffled photo against their position. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-7
+#| echo: false
+learnr2::question(
+  "Change the code to plot the logarithm of the first 100 singular values of the real and the shuffled photo against their position. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-7-answer
+#| echo: true
+#| fig-alt: "Line chart of the logarithm of the first 100 singular values against their position, for the real photo and for a copy with its pixels shuffled. Both start high, but the real photo's curve keeps falling steeply while the shuffled photo's curve flattens almost at once, and the real curve drops below the shuffled one within the first 10 positions."
+photo = load_sample_image("china.jpg").mean(axis=2)
+shuffled = np.random.default_rng(0).permutation(photo.ravel()).reshape(photo.shape)
+s = np.linalg.svd(photo, compute_uv=False)
+s_shuffled = np.linalg.svd(shuffled, compute_uv=False)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(range(1, 101), np.log(s[:100]), label="real")
+ax.plot(range(1, 101), np.log(s_shuffled[:100]), label="shuffled")
+ax.legend()
+plt.show()
+```
+
+###
+
+The real photo's values keep falling while the shuffled photo's level off almost at once. When singular values fall this fast, a few of them carry most of the picture, so dropping the rest loses little.
+
+### Exercise 8
+
+Change the code to show the photo and its rank 2, 5, and 20 approximations as grayscale images, in a grid of four panels. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-8
+#| echo: false
+learnr2::question(
+  "Change the code to show the photo and its rank 2, 5, and 20 approximations as grayscale images, in a grid of four panels. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-8-answer
+#| echo: true
+#| fig-alt: "Grid of four grayscale images: the photo of a tower above a lake, and its rank 2, 5, and 20 approximations. Rank 2 shows only blurred horizontal and vertical bands, rank 5 a rough outline of the tower, and rank 20 a blurry but recognizable tower and shoreline."
+photo = load_sample_image("china.jpg").mean(axis=2)
+U, s, Vt = np.linalg.svd(photo, full_matrices=False)
+fig, axes = plt.subplots(2, 2, figsize=(8, 6))
+for ax, k in zip(axes.flat, [427, 2, 5, 20]):
+    ax.imshow(U[:, :k] * s[:k] @ Vt[:k], cmap="gray")
+    ax.set_title(f"rank {k}")
+plt.show()
+```
+
+###
+
+Rank 2 is only bands of light and dark, but by rank 20 the tower and the shoreline are clear, if blurry. The axes count pixels, which says nothing a reader needs, so the finished plot can hide them.
+
+### Exercise 9
+
+Finish the plot. Title each panel with its rank and the share of the photo's pixels it stores, hide the axes, and add an overall title, a subtitle stating the main finding, and a caption giving the source. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Title each panel with its rank and the share of the photo's pixels it stores, hide the axes, and add an overall title, a subtitle stating the main finding, and a caption giving the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: the-svd-and-low-rank-approximation-9-answer
+#| echo: true
+#| fig-alt: "Finished grid of four grayscale images of a tower above a lake: the original, which has rank 427, and approximations of rank 2, 5, and 20, titled with the share of the photo's pixels each stores, 0.8%, 2.0%, and 7.8%. The rank 20 image shows the tower clearly, as the subtitle says."
+photo = load_sample_image("china.jpg").mean(axis=2)
+U, s, Vt = np.linalg.svd(photo, full_matrices=False)
+fig, axes = plt.subplots(2, 2, figsize=(8, 6.2))
+for ax, k in zip(axes.flat, [427, 2, 5, 20]):
+    ax.imshow(U[:, :k] * s[:k] @ Vt[:k], cmap="gray")
+    share = k * (photo.shape[0] + photo.shape[1] + 1) / photo.size
+    ax.set_title("Original, rank 427" if k == 427 else f"Rank {k}: {share:.1%} of the pixels", fontsize=10)
+    ax.axis("off")
+fig.suptitle("A Photo Rebuilt from Its Largest Singular Values", fontweight="bold")
+fig.text(0.5, 0.915, "A rank 20 approximation shows the tower clearly while storing under 8% as many numbers",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: china.jpg by Daniel Buechele (CC BY 2.0), as bundled with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.subplots_adjust(left=0.02, right=0.98, bottom=0.05, top=0.86, wspace=0.05, hspace=0.15)
+plt.show()
+```
+
+###
+
+The original needs 273,280 numbers, one per pixel, while the rank 20 version needs 21,360. A truncated SVD is how the book's later chapters compress data, find its main directions, and fill in missing entries.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: the-svd-and-low-rank-approximation-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows a grayscale photo of a tower above a lake next to three copies rebuilt from its 2, 5, and 20 largest singular values. Rank 2 is a blur of bands, rank 5 shows an outline, and rank 20 shows the tower clearly while storing only 7.8% as many numbers as the photo has pixels.
+
+###
+
+The topic of calculus concerns computing “rates of change” of functions as we vary their inputs. The chapter ends with matrix calculus, the gradients and Hessians that the next chapter, on optimization, uses to fit every model.
+
+## Summary
+
+This tutorial covered [Chapter 7: Linear Algebra](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=259) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **NumPy** and **pandas** to find the eigenvectors of a covariance matrix and to whiten heights and weights, the singular value decomposition to compress a photo bundled with **scikit-learn**, and **Matplotlib** to plot both.
+
+For more, see the **NumPy** reference for its [linear algebra module](https://numpy.org/doc/stable/reference/routines.linalg.html), and Gilbert Strang's *[Introduction to Linear Algebra](https://math.mit.edu/~gs/linearalgebra/)*, the first of the books the chapter recommends.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `linear-algebra` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your linear-algebra repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/linear-algebra/blob/main/work.qmd
+```
+
+###
+
+Solving a system of linear equations is the chapter's other workhorse, and least squares, the method behind linear regression, solves one with more equations than unknowns. The chapter computes it with matrix decompositions rather than a matrix inverse, which is faster and more accurate.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/linear-algebra/work.html
+```
+
+###
+
+Writing data operations as matrix products, such as centering every column at once, lets fast linear algebra libraries do the work. This vectorized computation is often much faster than using for loops.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "linear-algebra")
+```

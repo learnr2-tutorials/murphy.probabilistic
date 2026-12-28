@@ -1,0 +1,1108 @@
+---
+title: "Information Theory"
+subtitle: "Entropy and KL divergence in ten aligned DNA sequences, and mutual information against correlation for six simulated shapes."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 6
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import entropy, multivariate_normal, norm
+from sklearn.feature_selection import mutual_info_regression
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 6: Information Theory](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=237) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[SciPy](https://docs.scipy.org/doc/scipy/)** and **[pandas](https://pandas.pydata.org/docs/)** to measure the entropy of each position in ten aligned DNA sequences and its KL divergence from a uniform distribution, **[scikit-learn](https://scikit-learn.org/stable/)** to estimate the mutual information of six simulated shapes, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `information-theory`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Information Theory"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named information-theory. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Information Theory\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+In this chapter, we introduce a few basic concepts from the field of information theory. The field began with Claude Shannon's 1948 paper, "A Mathematical Theory of Communication," which asked how few bits a message needs.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, the entropy function and the Gaussian distributions from **SciPy**, and the mutual information estimator for regression from **scikit-learn**. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, the entropy function and the Gaussian distributions from SciPy, and the mutual information estimator for regression from scikit-learn. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.stats import entropy, multivariate_normal, norm
+from sklearn.feature_selection import mutual_info_regression
+```
+
+###
+
+**SciPy**'s `entropy()` computes the entropy of one distribution, and, given a second, the KL divergence between the two. **scikit-learn** estimates mutual information from samples, for use in choosing which features to keep.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `information-theory` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the information-theory repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+information-theory $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+Both datasets in this tutorial come from the chapter's figure notebooks in [pyprobml](https://github.com/probml/pyprobml). One is ten short DNA sequences that the notebook types in, and the other is points simulated from six shapes, after the notebook for the chapter's figure on correlation and mutual information.
+
+## Entropy and KL divergence
+
+This section measures the uncertainty of a few small distributions, and then of each position in ten aligned DNA sequences.
+
+### Exercise 1
+
+Start a new chunk. A variable has five states, two with probability 0.25, one with 0.2, and two with 0.15. Show its entropy in bits, and the entropy of a uniform distribution over the same five states. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk. A variable has five states, two with probability 0.25, one with 0.2, and two with 0.15. Show its entropy in bits, and the entropy of a uniform distribution over the same five states. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-1-answer
+#| echo: true
+pd.DataFrame({
+    "distribution": ["chapter's example", "uniform"],
+    "entropy_bits": [entropy([0.25, 0.25, 0.2, 0.15, 0.15], base=2),
+                     entropy(np.full(5, 0.2), base=2)],
+}).round(2)
+```
+
+###
+
+The discrete distribution with maximum entropy is the uniform distribution. The chapter's five uneven probabilities give 2.29 bits, just under the 2.32 bits of five equal ones.
+
+### Exercise 2
+
+Change the code to show the entropy, in bits, of a coin whose chance of heads runs from 0 to 1 in steps of 0.1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the entropy, in bits, of a coin whose chance of heads runs from 0 to 1 in steps of 0.1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-2-answer
+#| echo: true
+heads = np.linspace(0, 1, 11)
+pd.DataFrame({
+    "chance_of_heads": heads,
+    "entropy_bits": [entropy([p, 1 - p], base=2) for p in heads],
+}).round(3)
+```
+
+###
+
+Usually we use log base 2, in which case the units are called bits (short for binary digits). This *binary entropy function* peaks at 1 bit for a fair coin and falls to 0 for a coin that always lands the same way.
+
+### Exercise 3
+
+Download `motif.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/information-theory/data/motif.csv` and save it as `data/motif.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-3
+#| echo: false
+learnr2::question(
+  "Download motif.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/information-theory/data/motif.csv and save it as data/motif.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+information-theory $ ls data
+motif.csv
+```
+
+###
+
+`motif.csv` holds the ten aligned DNA sequences of the chapter's sequence logo figure, as the book's notebook types them, one per row. Each is 15 letters long, written in the four-letter alphabet of DNA, A, C, G, and T.
+
+### Exercise 4
+
+Start a new chunk that reads `data/motif.csv` and prints it. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-4
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/motif.csv and prints it. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-4-answer
+#| echo: true
+motif = pd.read_csv("data/motif.csv")
+motif
+```
+
+###
+
+As an interesting application of entropy, consider the problem of representing DNA sequence motifs, which is a distribution over short DNA strings. The sequences are *aligned*, so each column of letters, such as the A that all ten have in third place, sits at the same place in the motif.
+
+### Exercise 5
+
+Change the code to count how often each letter appears at each of the 15 positions, in a table with one row per letter and one column per position. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-5
+#| echo: false
+learnr2::question(
+  "Change the code to count how often each letter appears at each of the 15 positions, in a table with one row per letter and one column per position. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-5-answer
+#| echo: true
+motif = pd.read_csv("data/motif.csv")
+letters = pd.DataFrame(motif["sequence"].map(list).tolist(), columns=range(1, 16))
+counts = letters.apply(pd.Series.value_counts).reindex(list("ACGT")).fillna(0).astype(int)
+counts
+```
+
+###
+
+Positions 3, 5, and 13 use a single letter in all ten sequences, while position 12 splits its ten letters 2, 4, and 4 among A, C, and G. Dividing each column by 10 turns it into a probability distribution over the four letters, and the table of those distributions is called a *position weight matrix*.
+
+### Exercise 6
+
+Change the code to turn the counts into probabilities, and show the entropy, in bits, of each position's distribution. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-6
+#| echo: false
+learnr2::question(
+  "Change the code to turn the counts into probabilities, and show the entropy, in bits, of each position's distribution. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-6-answer
+#| echo: true
+motif = pd.read_csv("data/motif.csv")
+letters = pd.DataFrame(motif["sequence"].map(list).tolist(), columns=range(1, 16))
+counts = letters.apply(pd.Series.value_counts).reindex(list("ACGT")).fillna(0).astype(int)
+probs = counts / len(motif)
+pd.DataFrame({"entropy_bits": probs.apply(entropy, base=2)}).round(2)
+```
+
+###
+
+Conversely, the distribution with minimum entropy (which is zero) is any delta-function that puts all its mass on one state. Positions 3, 5, and 13 have zero entropy, and position 12 has the most, 1.52 bits, still well short of the 2 bits of four equally likely letters.
+
+### Exercise 7
+
+Change the code to add each position's *information content*, the 2 bits of a uniform distribution over four letters minus the position's entropy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-7
+#| echo: false
+learnr2::question(
+  "Change the code to add each position's information content, the 2 bits of a uniform distribution over four letters minus the position's entropy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-7-answer
+#| echo: true
+motif = pd.read_csv("data/motif.csv")
+letters = pd.DataFrame(motif["sequence"].map(list).tolist(), columns=range(1, 16))
+counts = letters.apply(pd.Series.value_counts).reindex(list("ACGT")).fillna(0).astype(int)
+probs = counts / len(motif)
+info = pd.DataFrame({"entropy_bits": probs.apply(entropy, base=2)})
+info["information_bits"] = 2 - info["entropy_bits"]
+info.round(2)
+```
+
+###
+
+Positions 3, 5, and 13 carry the full 2 bits, because all ten sequences agree there. Such informative locations are highly conserved by evolution, often because they are part of a gene coding region.
+
+### Exercise 8
+
+Let p be a position's distribution and u the uniform distribution over the four letters. Change the code to add two columns, the KL divergences KL(p ‖ u) and KL(u ‖ p), both in bits. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-8
+#| echo: false
+learnr2::question(
+  "Let p be a position's distribution and u the uniform distribution over the four letters. Change the code to add two columns, the KL divergences KL(p ‖ u) and KL(u ‖ p), both in bits. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-8-answer
+#| echo: true
+motif = pd.read_csv("data/motif.csv")
+letters = pd.DataFrame(motif["sequence"].map(list).tolist(), columns=range(1, 16))
+counts = letters.apply(pd.Series.value_counts).reindex(list("ACGT")).fillna(0).astype(int)
+probs = counts / len(motif)
+uniform = np.full(4, 0.25)
+info = pd.DataFrame({"entropy_bits": probs.apply(entropy, base=2)})
+info["information_bits"] = 2 - info["entropy_bits"]
+info["kl_p_u"] = probs.apply(lambda p: entropy(p, uniform, base=2))
+info["kl_u_p"] = probs.apply(lambda p: entropy(uniform, p, base=2))
+info.round(2)
+```
+
+###
+
+The *KL divergence* measures how far one distribution is from another, and it is zero only when the two are the same. Here KL(p ‖ u) equals each position's information content, while KL(u ‖ p) is infinite at every position, because every position lacks a letter to which u gives a chance of 0.25.
+
+### Exercise 9
+
+In your own words, what is the KL divergence?
+
+```{r}
+#| label: entropy-and-kl-divergence-9
+#| echo: false
+learnr2::question(
+  "In your own words, what is the KL divergence?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The KL divergence measures how far one probability distribution is from another, and it is zero only when they are the same. It is not symmetric, so KL(p ‖ u) can be small while KL(u ‖ p) is infinite, as in the DNA table.
+
+###
+
+Fitting a model by maximum likelihood is the same as choosing the model with the smallest KL divergence from the data's empirical distribution, which puts equal weight on each observed point. This perspective points out the flaw with likelihood-based training, namely that it puts too much weight on the training set.
+
+### Exercise 10
+
+Change the code to make a stacked bar chart of the position weight matrix, with one bar for each position split into the probabilities of the four letters. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: entropy-and-kl-divergence-10
+#| echo: false
+learnr2::question(
+  "Change the code to make a stacked bar chart of the position weight matrix, with one bar for each position split into the probabilities of the four letters. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-10-answer
+#| echo: true
+#| fig-alt: "Stacked bar chart with one bar of height 1 for each of 15 positions, split into the probabilities of A, C, G, and T. Positions 3, 5, and 13 are a single color, and the other positions are split between two or three letters."
+motif = pd.read_csv("data/motif.csv")
+letters = pd.DataFrame(motif["sequence"].map(list).tolist(), columns=range(1, 16))
+counts = letters.apply(pd.Series.value_counts).reindex(list("ACGT")).fillna(0).astype(int)
+probs = counts / len(motif)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+probs.T.plot.bar(stacked=True, ax=ax, rot=0)
+plt.show()
+```
+
+###
+
+Every bar has the same height, 1, so the chart shows how the letters share each position but not how certain each position is. Scaling each bar by its position's information content turns it into a *sequence logo*, in which conserved positions stand tall.
+
+### Exercise 11
+
+Finish the plot. Scale each bar by its position's information content, so heights are in bits, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: entropy-and-kl-divergence-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Scale each bar by its position's information content, so heights are in bits, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: entropy-and-kl-divergence-11-answer
+#| echo: true
+#| fig-alt: "Sequence logo drawn as a stacked bar chart, with one bar for each of 15 positions whose height is the position's information content in bits, split into the shares of A, C, G, and T. Positions 3, 5, and 13 reach the maximum of 2 bits in a single color, as the subtitle says, positions 10 and 15 are next at about 1.5 bits, and positions 8, 12, and 14 are shortest at about 0.5 bits."
+motif = pd.read_csv("data/motif.csv")
+letters = pd.DataFrame(motif["sequence"].map(list).tolist(), columns=range(1, 16))
+counts = letters.apply(pd.Series.value_counts).reindex(list("ACGT")).fillna(0).astype(int)
+probs = counts / len(motif)
+heights = probs * (2 - probs.apply(entropy, base=2))
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+heights.T.plot.bar(stacked=True, ax=ax, rot=0, width=0.85)
+fig.suptitle("Information Content by Position in Ten Aligned DNA Sequences", fontweight="bold")
+ax.set_title("Positions 3, 5, and 13 are the same in all ten sequences and carry the full 2 bits",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Position in the sequence")
+ax.set_ylabel("Information content (bits)")
+ax.legend(title="Letter", frameon=False, loc="upper left", bbox_to_anchor=(1, 1))
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+ax.set_axisbelow(True)
+fig.text(0.01, 0.01, "Source: ten aligned DNA sequences from the book's seq_logo_demo notebook (pyprobml)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Estimating the entropy of a random variable with many possible states requires estimating its distribution, which can require a lot of data. With only ten sequences, a letter that never appears at a position gets a probability of exactly zero, which may make the position look more conserved than it is.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: entropy-and-kl-divergence-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot is a sequence logo for ten aligned DNA sequences: each position's bar is as tall as its information content, in bits, and split into the shares of the four letters. Positions 3, 5, and 13 are a single letter and reach the full 2 bits, while positions 8, 12, and 14 are mixed and carry only about half a bit.
+
+###
+
+Perplexity is often used to evaluate the quality of statistical language models, which is a generative model for sequences of tokens. The *perplexity* of a distribution is 2 raised to its entropy, so position 12, at 1.52 bits, is as hard to predict as a choice among about 2.9 equally likely letters.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add DNA sequence logo
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: entropy-and-kl-divergence-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add DNA sequence logo\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+information-theory $ git log --oneline -3
+5d1e8a2 Add DNA sequence logo
+a7c3f90 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+For a continuous variable, the chapter defines *differential entropy*, the same sum written as an integral over a density. Note that, unlike the discrete case, differential entropy can be negative.
+
+## Mutual information
+
+This section measures how much one variable tells us about another, first for a small worked example and then for six simulated shapes.
+
+### Exercise 1
+
+Start a new chunk. Pick a whole number from 1 to 8 at random, and let `X` be 1 if it is even and `Y` be 1 if it is prime, 0 otherwise. Show the joint distribution of `X` and `Y` as a two-by-two table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Pick a whole number from 1 to 8 at random, and let X be 1 if it is even and Y be 1 if it is prime, 0 otherwise. Show the joint distribution of X and Y as a two-by-two table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-1-answer
+#| echo: true
+n = pd.Series(range(1, 9))
+joint = pd.crosstab(
+    (n % 2 == 0).astype(int).rename("X"),
+    n.isin([2, 3, 5, 7]).astype(int).rename("Y"),
+    normalize=True,
+)
+joint
+```
+
+###
+
+Only one of the four even numbers, 2, is prime, while three of the four odd numbers, 3, 5, and 7, are. Each variable alone is 1 for half of the numbers, but the two are far from independent.
+
+### Exercise 2
+
+Change the code to show the entropy in bits of `X`, of `Y`, and of the pair of them together. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the entropy in bits of X, of Y, and of the pair of them together. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-2-answer
+#| echo: true
+n = pd.Series(range(1, 9))
+joint = pd.crosstab(
+    (n % 2 == 0).astype(int).rename("X"),
+    n.isin([2, 3, 5, 7]).astype(int).rename("Y"),
+    normalize=True,
+)
+pd.DataFrame({
+    "H_X": [entropy(joint.sum(axis=1), base=2)],
+    "H_Y": [entropy(joint.sum(axis=0), base=2)],
+    "H_XY": [entropy(joint.values.ravel(), base=2)],
+}).round(2)
+```
+
+###
+
+The *joint entropy* of the pair is 1.81 bits, less than the 2 bits of two independent fair coins. This makes intuitive sense: when the parts are correlated in some way, it reduces the “degrees of freedom” of the system, and hence reduces the overall entropy.
+
+### Exercise 3
+
+Change the code to add the *conditional entropy* of `Y` given `X`, the joint entropy minus the entropy of `X`, and the *mutual information*, the entropy of `Y` minus that conditional entropy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-3
+#| echo: false
+learnr2::question(
+  "Change the code to add the conditional entropy of Y given X, the joint entropy minus the entropy of X, and the mutual information, the entropy of Y minus that conditional entropy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-3-answer
+#| echo: true
+n = pd.Series(range(1, 9))
+joint = pd.crosstab(
+    (n % 2 == 0).astype(int).rename("X"),
+    n.isin([2, 3, 5, 7]).astype(int).rename("Y"),
+    normalize=True,
+)
+h_x = entropy(joint.sum(axis=1), base=2)
+h_y = entropy(joint.sum(axis=0), base=2)
+h_xy = entropy(joint.values.ravel(), base=2)
+pd.DataFrame({
+    "H_X": [h_x],
+    "H_Y": [h_y],
+    "H_XY": [h_xy],
+    "H_Y_given_X": [h_xy - h_x],
+    "MI": [h_y - (h_xy - h_x)],
+}).round(2)
+```
+
+###
+
+Knowing whether the number is even cuts the uncertainty about whether it is prime from 1 bit to 0.81 bits. That reduction, 0.19 bits, is the mutual information between the two variables, and it would be 0 if they were independent.
+
+### Exercise 4
+
+Change the code to compute the mutual information a second way, as the KL divergence, in bits, between the joint distribution and the product of the two marginal distributions, with the joint distribution first. Print both values. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-4
+#| echo: false
+learnr2::question(
+  "Change the code to compute the mutual information a second way, as the KL divergence, in bits, between the joint distribution and the product of the two marginal distributions, with the joint distribution first. Print both values. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-4-answer
+#| echo: true
+n = pd.Series(range(1, 9))
+joint = pd.crosstab(
+    (n % 2 == 0).astype(int).rename("X"),
+    n.isin([2, 3, 5, 7]).astype(int).rename("Y"),
+    normalize=True,
+)
+h_x = entropy(joint.sum(axis=1), base=2)
+h_y = entropy(joint.sum(axis=0), base=2)
+h_xy = entropy(joint.values.ravel(), base=2)
+independent = np.outer(joint.sum(axis=1), joint.sum(axis=0))
+print("MI from entropies:", round(h_y - (h_xy - h_x), 2))
+print("MI as a KL divergence:", round(entropy(joint.values.ravel(), independent.ravel(), base=2), 2))
+```
+
+###
+
+One thing we could do is turn the question of measuring the dependence of two random variables into a question about the similarity of their distributions. Comparing the joint distribution with the product of its marginals, which is what the joint would be under independence, gives the same 0.19 bits.
+
+### Exercise 5
+
+Start a new chunk. Two Gaussian variables each have mean 0 and variance 1, and their correlation is 0.8. Compute their mutual information in bits as a KL divergence over a grid from -5 to 5 in steps of 0.05, and compare it with the exact value, $-\tfrac{1}{2}\log_2(1-0.8^2)$. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-5
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Two Gaussian variables each have mean 0 and variance 1, and their correlation is 0.8. Compute their mutual information in bits as a KL divergence over a grid from -5 to 5 in steps of 0.05, and compare it with the exact value, -(1/2) log2(1 - 0.8^2). Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-5-answer
+#| echo: true
+x, y = np.meshgrid(np.linspace(-5, 5, 201), np.linspace(-5, 5, 201))
+joint = multivariate_normal([0, 0], [[1, 0.8], [0.8, 1]]).pdf(np.dstack([x, y]))
+independent = norm.pdf(x) * norm.pdf(y)
+pd.DataFrame({
+    "grid_mi_bits": [entropy(joint.ravel(), independent.ravel(), base=2)],
+    "exact_mi_bits": [-0.5 * np.log2(1 - 0.8**2)],
+}).round(3)
+```
+
+###
+
+The grid and the formula agree to three decimal places, at 0.737 bits. For two Gaussian variables the mutual information depends only on their correlation, and it is 0 when the correlation is 0 and infinite when the correlation is 1 or -1.
+
+### Exercise 6
+
+Download `shapes.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/information-theory/data/shapes.csv` and save it as `data/shapes.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-6
+#| echo: false
+learnr2::question(
+  "Download shapes.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/information-theory/data/shapes.csv and save it as data/shapes.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+information-theory $ ls data
+motif.csv  shapes.csv
+```
+
+###
+
+`shapes.csv` holds points simulated from six relationships between `x` and `y`, after the shapes in the chapter's figure on correlation and mutual information. The `linear` points are Gaussian with correlation 0.8, the case just worked out on a grid.
+
+### Exercise 7
+
+Start a new chunk that reads `data/shapes.csv`, and shows its size and the number of points of each shape. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/shapes.csv, and shows its size and the number of points of each shape. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-7-answer
+#| echo: true
+shapes = pd.read_csv("data/shapes.csv")
+print(shapes.shape)
+shapes["shape"].value_counts(sort=False)
+```
+
+###
+
+Each of the six shapes has 800 points, made with **NumPy**'s random number generator and seed 0. Besides `linear`, `independent` is a Gaussian cloud with no relationship at all, and the other four bend or loop.
+
+### Exercise 8
+
+Change the code to show the correlation between `x` and `y` for each shape. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-8
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation between x and y for each shape. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-8-answer
+#| echo: true
+shapes = pd.read_csv("data/shapes.csv")
+(
+    shapes.groupby("shape", sort=False)
+    .apply(lambda g: pd.Series({"correlation": g["x"].corr(g["y"])}))
+    .round(2)
+)
+```
+
+###
+
+Only `linear` has a correlation far from zero, 0.80. The other five all have correlations between -0.05 and 0, so by correlation alone none of them shows any relationship.
+
+### Exercise 9
+
+Change the code to add an estimate of the mutual information between `x` and `y`, in bits, for each shape, from **scikit-learn**'s nearest-neighbor estimator with seed 0. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mutual-information-9
+#| echo: false
+learnr2::question(
+  "Change the code to add an estimate of the mutual information between x and y, in bits, for each shape, from scikit-learn's nearest-neighbor estimator with seed 0. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-9-answer
+#| echo: true
+shapes = pd.read_csv("data/shapes.csv")
+(
+    shapes.groupby("shape", sort=False)
+    .apply(lambda g: pd.Series({
+        "correlation": g["x"].corr(g["y"]),
+        "mi_bits": mutual_info_regression(g[["x"]], g["y"], random_state=0)[0] / np.log(2),
+    }))
+    .round(2)
+)
+```
+
+###
+
+The estimator works from the distances between each point and its nearest neighbors, so it needs no histogram bins, whose number and placement can change the answer. It gives `linear` 0.74 bits, close to the exact 0.737, `independent` 0, and the four curved shapes between 0.65 and 2.06 bits.
+
+### Exercise 10
+
+Change the code to draw a scatter plot of `y` against `x` for each shape, in a grid of six panels. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mutual-information-10
+#| echo: false
+learnr2::question(
+  "Change the code to draw a scatter plot of y against x for each shape, in a grid of six panels. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-10-answer
+#| echo: true
+#| fig-alt: "Grid of six scatter plots of y against x, one for each simulated shape. The linear panel is a tilted oval cloud, the independent panel a round cloud, and the parabola, W shape, X shape, and circle panels show points along a U, a W, two mirrored U shapes, and a ring."
+shapes = pd.read_csv("data/shapes.csv")
+fig, axes = plt.subplots(2, 3, figsize=(8, 5.5))
+for ax, (name, g) in zip(axes.flat, shapes.groupby("shape", sort=False)):
+    ax.scatter(g["x"], g["y"], s=4)
+    ax.set_title(name)
+plt.show()
+```
+
+###
+
+The parabola, W shape, X shape, and circle each follow a clear curve, yet a straight line fitted to any of them would be flat. Those are the four shapes whose correlation is near zero but whose mutual information is well above it.
+
+### Exercise 11
+
+Finish the plot. Title each panel with its shape's name, correlation, and mutual information, and add an overall title, a subtitle stating the main finding, axis labels, a caption giving the source, light grids, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mutual-information-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Title each panel with its shape's name, correlation, and mutual information, and add an overall title, a subtitle stating the main finding, axis labels, a caption giving the source, light grids, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mutual-information-11-answer
+#| echo: true
+#| fig-alt: "Finished grid of six scatter plots of y against x, each titled with its shape, correlation, and mutual information in bits. Linear has a correlation of 0.80 and 0.74 bits, independent has 0 bits, and the parabola, W shape, X shape, and circle have correlations near 0 but between 0.65 and 2.06 bits, as the subtitle says."
+shapes = pd.read_csv("data/shapes.csv")
+fig, axes = plt.subplots(2, 3, figsize=(8, 6.5))
+for ax, (name, g) in zip(axes.flat, shapes.groupby("shape", sort=False)):
+    r = g["x"].corr(g["y"])
+    mi = mutual_info_regression(g[["x"]], g["y"], random_state=0)[0] / np.log(2)
+    ax.scatter(g["x"], g["y"], s=4, alpha=0.5)
+    ax.set_title(f"{name.replace('_', ' ').title()}\nr = {r:.2f}, MI = {mi:.2f} bits", fontsize=9.5)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+fig.supxlabel("x", y=0.04)
+fig.supylabel("y")
+fig.suptitle("Correlation and Mutual Information for Six Relationships", fontweight="bold")
+fig.text(0.5, 0.915, "Correlation finds only the straight line, but mutual information finds all five relationships",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: 800 simulated points per shape, after the book's MIC_correlation_2d notebook (pyprobml)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.05, 1, 0.92])
+plt.show()
+```
+
+###
+
+The chapter's version of this figure uses the *maximal information coefficient*, or MIC, a form of mutual information rescaled to run from 0 to 1. Unlike correlation coefficients, MIC is not restricted to finding linear relationships.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: mutual-information-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows six simulated relationships between `x` and `y`, each panel titled with its correlation and mutual information. Only the linear one has a correlation far from zero, 0.80, but every shape except the independent cloud has a mutual information well above zero, from 0.65 bits for the parabola to 2.06 bits for the circle.
+
+###
+
+No processing of a noisy measurement, such as rounding it or fitting a model to it, can raise its mutual information with the quantity it measures. This is known as the data processing inequality.
+
+## Summary
+
+This tutorial covered [Chapter 6: Information Theory](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=237) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **SciPy** and **pandas** to measure the entropy of each position in ten aligned DNA sequences and its KL divergence from a uniform distribution, **scikit-learn** to estimate the mutual information of six simulated shapes, and **Matplotlib** to plot both.
+
+For more, see Claude Shannon's 1948 paper, ["A Mathematical Theory of Communication"](https://doi.org/10.1002/j.1538-7305.1948.tb01338.x), and the **scikit-learn** user guide on [univariate feature selection](https://scikit-learn.org/stable/modules/feature_selection.html#univariate-feature-selection), which scores features by mutual information.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `information-theory` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your information-theory repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/information-theory/blob/main/work.qmd
+```
+
+###
+
+A common use of mutual information is *feature selection*, keeping the inputs that share the most information with the label. Fano's inequality, the chapter's last result, backs this up: the less uncertainty about the label that remains after seeing the inputs, the lower the error rate any classifier can hope for.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/information-theory/work.html
+```
+
+###
+
+A *sufficient statistic* keeps all the information that a dataset carries about a parameter, so for a run of coin flips the count of heads is enough. In other words, we don’t need to keep track of the entire sequence of heads and tails and their ordering, we only need to keep track of the total number of heads and tails.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "information-theory")
+```

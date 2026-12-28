@@ -1,0 +1,1297 @@
+---
+title: "Optimization"
+subtitle: "Step sizes, line search, and Newton's method on the chapter's valley, then SGD on the diabetes data and EM on Old Faithful."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 8
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.optimize import minimize_scalar
+from scipy.stats import multivariate_normal
+from sklearn.datasets import load_diabetes
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 8: Optimization](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=305) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[NumPy](https://numpy.org/doc/stable/)** and **[SciPy](https://docs.scipy.org/doc/scipy/)** to run gradient descent, line search, and Newton's method on the chapter's own loss function, stochastic gradient descent on diabetes data bundled with **[scikit-learn](https://scikit-learn.org/stable/)**, and the EM algorithm on the Old Faithful geyser, and **[Matplotlib](https://matplotlib.org/stable/)** to plot the results. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `optimization`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Optimization"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named optimization. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Optimization\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Fitting a model means finding the parameters that make its loss as small as possible, so every model in the book rests on an optimizer. Optimization algorithms that only use the gradient are called first-order methods.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, the one-dimensional minimizer and the multivariate Gaussian distribution from **SciPy**, and the **scikit-learn** function that loads its bundled diabetes data. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, the one-dimensional minimizer and the multivariate Gaussian distribution from SciPy, and the scikit-learn function that loads its bundled diabetes data. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.optimize import minimize_scalar
+from scipy.stats import multivariate_normal
+from sklearn.datasets import load_diabetes
+```
+
+###
+
+**SciPy**'s `optimize` module holds ready-made versions of most methods in this chapter, from line search to BFGS. Deep learning libraries such as **[PyTorch](https://pytorch.org/docs/stable/)** and **[JAX](https://docs.jax.dev/)** compute gradients automatically and supply SGD, Adam, and their relatives.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `optimization` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the optimization repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+optimization $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The first topic needs no data, only the loss function the chapter uses to compare step sizes. The diabetes data ship with **scikit-learn**, and the Old Faithful eruptions come as a file to download.
+
+## Gradient descent and step sizes
+
+This section runs gradient descent on the chapter's two-parameter loss function with several step sizes, and then with line search and Newton's method.
+
+### Exercise 1
+
+Start a new chunk. Write the chapter's loss, $L(\theta) = 0.5(\theta_1^2 - \theta_2)^2 + 0.5(\theta_1 - 1)^2$, and its gradient as functions. Show the loss and the gradient at the points (0, 0) and (1, 1). Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Write the chapter's loss, L(theta) = 0.5(theta1^2 - theta2)^2 + 0.5(theta1 - 1)^2, and its gradient as functions. Show the loss and the gradient at the points (0, 0) and (1, 1). Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-1-answer
+#| echo: true
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+points = [np.array([0.0, 0.0]), np.array([1.0, 1.0])]
+pd.DataFrame({
+    "point": ["(0, 0)", "(1, 1)"],
+    "loss": [loss(t) for t in points],
+    "gradient_1": [grad(t)[0] + 0.0 for t in points],
+    "gradient_2": [grad(t)[1] + 0.0 for t in points],
+})
+```
+
+###
+
+The loss is 0 at (1, 1), its smallest possible value, and the gradient there is zero, which makes (1, 1) a *stationary point*. At the start, (0, 0), the gradient is -1 along the first parameter, so the loss falls fastest by moving the first parameter up.
+
+### Exercise 2
+
+Change the code to run 20 steps of gradient descent from (0, 0) with a fixed step size of 0.1. Show the two parameters and the loss after 0, 5, 10, 15, and 20 steps. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-2
+#| echo: false
+learnr2::question(
+  "Change the code to run 20 steps of gradient descent from (0, 0) with a fixed step size of 0.1. Show the two parameters and the loss after 0, 5, 10, 15, and 20 steps. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-2-answer
+#| echo: true
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+def path(update, n_steps=20):
+    thetas = [np.zeros(2)]
+    for _ in range(n_steps):
+        thetas.append(update(thetas[-1]))
+    return np.array(thetas)
+
+small = path(lambda t: t - 0.1 * grad(t))
+pd.DataFrame({
+    "step": range(0, 21, 5),
+    "theta_1": small[::5, 0],
+    "theta_2": small[::5, 1],
+    "loss": [loss(t) for t in small[::5]],
+}).round(3)
+```
+
+###
+
+Each step moves the parameters a little way down the negative gradient, the direction in which the loss falls fastest. This is known as the direction of steepest descent.
+
+### Exercise 3
+
+Change the code to also run 20 steps with a step size of 0.6, and show the loss of both runs after 0, 5, 10, 15, and 20 steps. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-3
+#| echo: false
+learnr2::question(
+  "Change the code to also run 20 steps with a step size of 0.6, and show the loss of both runs after 0, 5, 10, 15, and 20 steps. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-3-answer
+#| echo: true
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+def path(update, n_steps=20):
+    thetas = [np.zeros(2)]
+    for _ in range(n_steps):
+        thetas.append(update(thetas[-1]))
+    return np.array(thetas)
+
+small = path(lambda t: t - 0.1 * grad(t))
+large = path(lambda t: t - 0.6 * grad(t))
+pd.DataFrame({
+    "step": range(0, 21, 5),
+    "loss_step_0.1": [loss(t) for t in small[::5]],
+    "loss_step_0.6": [loss(t) for t in large[::5]],
+}).round(3)
+```
+
+###
+
+With a step size of 0.1 the loss falls slowly but steadily, to 0.062 after 20 steps, while with 0.6 it jumps around and ends at 0.524, higher than at step 5. However, if it is too large, the method may fail to converge, and if it is too small, the method will converge but very slowly.
+
+### Exercise 4
+
+In your own words, what is the step size, or learning rate, of gradient descent?
+
+```{r}
+#| label: gradient-descent-and-step-sizes-4
+#| echo: false
+learnr2::question(
+  "In your own words, what is the step size, or learning rate, of gradient descent?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The step size, or learning rate, sets how far gradient descent moves along the negative gradient at each step. Too small a step makes progress slow, and too large a step can overshoot the minimum and never settle.
+
+###
+
+Rather than choosing a single constant learning rate, we can use a learning rate schedule, in which we adjust the step size over time. A common schedule starts large, to make fast progress, and shrinks as the parameters near a minimum.
+
+### Exercise 5
+
+Change the code to count how many steps gradient descent needs to bring the loss below 0.000001, allowing at most 1,000 steps, for step sizes of 0.05, 0.1, 0.2, 0.3, 0.4, and 0.6. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-5
+#| echo: false
+learnr2::question(
+  "Change the code to count how many steps gradient descent needs to bring the loss below 0.000001, allowing at most 1,000 steps, for step sizes of 0.05, 0.1, 0.2, 0.3, 0.4, and 0.6. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-5-answer
+#| echo: true
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+def steps_needed(update, max_steps=1000):
+    theta = np.zeros(2)
+    for step in range(max_steps):
+        if loss(theta) < 1e-6:
+            return step
+        theta = update(theta)
+    return "never"
+
+sizes = [0.05, 0.1, 0.2, 0.3, 0.4, 0.6]
+pd.DataFrame({
+    "step_size": sizes,
+    "steps_needed": [steps_needed(lambda t, s=s: t - s * grad(t)) for s in sizes],
+})
+```
+
+###
+
+Doubling the step size from 0.05 to 0.1 halves the steps needed, from 633 to 315, and 0.3 needs only 103. Yet 0.4 and 0.6 never get there in 1,000 steps, so somewhere between 0.3 and 0.4 the step becomes too large.
+
+### Exercise 6
+
+Change the code to write the Hessian of the loss as a function, and show its eigenvalues at the minimum, (1, 1), along with 2 divided by the largest eigenvalue. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-6
+#| echo: false
+learnr2::question(
+  "Change the code to write the Hessian of the loss as a function, and show its eigenvalues at the minimum, (1, 1), along with 2 divided by the largest eigenvalue. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-6-answer
+#| echo: true
+def hess(t):
+    return np.array([[6 * t[0] ** 2 - 2 * t[1] + 1, -2 * t[0]], [-2 * t[0], 1]])
+
+eigenvalues = np.linalg.eigvalsh(hess(np.array([1.0, 1.0])))
+print("Eigenvalues:", eigenvalues.round(3))
+print("Largest safe step size:", round(2 / eigenvalues.max(), 3))
+```
+
+###
+
+Near a minimum the loss is close to a quadratic bowl, and gradient descent on a quadratic converges only when the step size is below 2 divided by the largest eigenvalue of its Hessian. Here that limit is 0.343, which is why 0.3 works and 0.4 does not.
+
+### Exercise 7
+
+Change the code to add *exact line search* to the table: at each step, choose the step size that makes the loss smallest along the negative gradient. Show the steps each method needs, for fixed steps of 0.1 and 0.3 and for line search. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-7
+#| echo: false
+learnr2::question(
+  "Change the code to add exact line search to the table: at each step, choose the step size that makes the loss smallest along the negative gradient. Show the steps each method needs, for fixed steps of 0.1 and 0.3 and for line search. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-7-answer
+#| echo: true
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+def steps_needed(update, max_steps=1000):
+    theta = np.zeros(2)
+    for step in range(max_steps):
+        if loss(theta) < 1e-6:
+            return step
+        theta = update(theta)
+    return "never"
+
+def line_search(t):
+    g = grad(t)
+    return t - minimize_scalar(lambda eta: loss(t - eta * g)).x * g
+
+pd.DataFrame({
+    "method": ["step size 0.1", "step size 0.3", "exact line search"],
+    "steps_needed": [steps_needed(lambda t: t - 0.1 * grad(t)),
+                     steps_needed(lambda t: t - 0.3 * grad(t)),
+                     steps_needed(line_search)],
+})
+```
+
+###
+
+Using the optimal step size is known as exact line search. It needs 48 steps, fewer than any fixed step, but each step solves a small minimization of its own.
+
+### Exercise 8
+
+Change the code to add *Newton's method* to the table, which steps by the Hessian's inverse times the negative gradient. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-8
+#| echo: false
+learnr2::question(
+  "Change the code to add Newton's method to the table, which steps by the Hessian's inverse times the negative gradient. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-8-answer
+#| echo: true
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+def hess(t):
+    return np.array([[6 * t[0] ** 2 - 2 * t[1] + 1, -2 * t[0]], [-2 * t[0], 1]])
+
+def steps_needed(update, max_steps=1000):
+    theta = np.zeros(2)
+    for step in range(max_steps):
+        if loss(theta) < 1e-6:
+            return step
+        theta = update(theta)
+    return "never"
+
+def line_search(t):
+    g = grad(t)
+    return t - minimize_scalar(lambda eta: loss(t - eta * g)).x * g
+
+pd.DataFrame({
+    "method": ["step size 0.1", "step size 0.3", "exact line search", "Newton's method"],
+    "steps_needed": [steps_needed(lambda t: t - 0.1 * grad(t)),
+                     steps_needed(lambda t: t - 0.3 * grad(t)),
+                     steps_needed(line_search),
+                     steps_needed(lambda t: t - np.linalg.solve(hess(t), grad(t)))],
+})
+```
+
+###
+
+The classic second-order method is Newton’s method. It reaches the minimum in 2 steps, because the Hessian tells it how the valley curves, but each step needs the Hessian, which for a model with a million parameters has a million squared entries.
+
+### Exercise 9
+
+Change the code to draw a contour plot of the loss for the first parameter from 0 to 2 and the second from -0.5 to 3. On it, draw the first 20 steps of gradient descent with step sizes 0.1 and 0.6, and of exact line search. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-9
+#| echo: false
+learnr2::question(
+  "Change the code to draw a contour plot of the loss for the first parameter from 0 to 2 and the second from -0.5 to 3. On it, draw the first 20 steps of gradient descent with step sizes 0.1 and 0.6, and of exact line search. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-9-answer
+#| echo: true
+#| fig-alt: "Contour plot of the loss over the two parameters, a curved valley that bends upward to the minimum at (1, 1), with three paths of 20 steps from (0, 0). The step size 0.1 path creeps partway along the valley, the step size 0.6 path zigzags back and forth across it, and the line search path ends close to the minimum."
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+def path(update, n_steps=20):
+    thetas = [np.zeros(2)]
+    for _ in range(n_steps):
+        thetas.append(update(thetas[-1]))
+    return np.array(thetas)
+
+def line_search(t):
+    g = grad(t)
+    return t - minimize_scalar(lambda eta: loss(t - eta * g)).x * g
+
+t1, t2 = np.meshgrid(np.linspace(0, 2, 200), np.linspace(-0.5, 3, 200))
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.contour(t1, t2, loss([t1, t2]), levels=30)
+for label, update in [("0.1", lambda t: t - 0.1 * grad(t)),
+                      ("0.6", lambda t: t - 0.6 * grad(t)),
+                      ("line search", line_search)]:
+    steps = path(update)
+    ax.plot(steps[:, 0], steps[:, 1], marker="o", markersize=3, label=label)
+ax.legend()
+plt.show()
+```
+
+###
+
+The valley bends, so the steepest direction rarely points straight at the minimum, and a step of 0.6 keeps overshooting from one wall to the other. The three paths overlap near the start, so the finished plot gives each its own panel.
+
+### Exercise 10
+
+Finish the plot. Give each method its own panel, zoomed in on the paths, with equal axes, the minimum marked, and a panel title. Add axis labels, an overall title, a subtitle stating the main finding, a caption giving the source, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Give each method its own panel, zoomed in on the paths, with equal axes, the minimum marked, and a panel title. Add axis labels, an overall title, a subtitle stating the main finding, a caption giving the source, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: gradient-descent-and-step-sizes-10-answer
+#| echo: true
+#| fig-alt: "Three contour plots of the same curved loss valley, each with the minimum at (1, 1) marked by a star and a path of 20 steps from (0, 0). With step size 0.1 the path stops well short of the minimum, with step size 0.6 it zigzags across the valley, and with exact line search it ends close to the minimum, as the subtitle says."
+def loss(t):
+    return 0.5 * (t[0] ** 2 - t[1]) ** 2 + 0.5 * (t[0] - 1) ** 2
+
+def grad(t):
+    return np.array([2 * (t[0] ** 2 - t[1]) * t[0] + t[0] - 1, -(t[0] ** 2 - t[1])])
+
+def path(update, n_steps=20):
+    thetas = [np.zeros(2)]
+    for _ in range(n_steps):
+        thetas.append(update(thetas[-1]))
+    return np.array(thetas)
+
+def line_search(t):
+    g = grad(t)
+    return t - minimize_scalar(lambda eta: loss(t - eta * g)).x * g
+
+t1, t2 = np.meshgrid(np.linspace(0, 1.6, 200), np.linspace(-0.4, 1.4, 200))
+methods = [("Step size 0.1", lambda t: t - 0.1 * grad(t)),
+           ("Step size 0.6", lambda t: t - 0.6 * grad(t)),
+           ("Exact line search", line_search)]
+fig, axes = plt.subplots(1, 3, figsize=(9.5, 4.4))
+for ax, (title, update) in zip(axes, methods):
+    steps = path(update)
+    ax.contour(t1, t2, loss([t1, t2]), levels=np.geomspace(0.001, 2, 12), linewidths=0.6, cmap="viridis")
+    ax.plot(steps[:, 0], steps[:, 1], marker="o", markersize=3, color="C3")
+    ax.plot(1, 1, marker="*", markersize=14, color="black")
+    ax.set_aspect("equal")
+    ax.set_title(title, fontsize=10)
+    ax.set_xlabel(r"$\theta_1$")
+    ax.set_ylabel(r"$\theta_2$")
+    ax.spines[["top", "right"]].set_visible(False)
+fig.suptitle("Twenty Steps of Gradient Descent on the Chapter's Valley", fontweight="bold")
+fig.text(0.5, 0.885, "A step of 0.1 crawls, 0.6 bounces between the walls, and line search nearly reaches the minimum",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: the loss of the book's steepestDescentDemo notebook (pyprobml), starting from (0, 0)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.9])
+plt.show()
+```
+
+###
+
+Intuitively, the condition number measures how “skewed” the space is, in the sense of being far from a symmetrical “bowl”. The Hessian at the minimum has eigenvalues of 0.172 and 5.828, a condition number of about 34, which is why the valley is long and narrow and even line search zigzags.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the contours of the chapter's loss, a curved valley with its minimum at (1, 1), and 20 steps of gradient descent from (0, 0) in each panel. A step size of 0.1 creeps only partway along the valley, 0.6 bounces back and forth across it, and exact line search gets close to the minimum.
+
+###
+
+Momentum methods speed up gradient descent along long, flat valleys like this one by adding a running average of past gradients to each step. The ball rolling down the valley builds up speed in the direction it keeps going and loses it in the directions that keep flipping.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add gradient descent step sizes
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: gradient-descent-and-step-sizes-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add gradient descent step sizes\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+optimization $ git log --oneline -3
+b71c0e4 Add gradient descent step sizes
+6e2d9a8 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+This loss has a single minimum, but most do not. A *convex* loss, shaped like a bowl, has no local minimum other than its global one, so many models are built to have one.
+
+## Stochastic gradient descent and EM
+
+This section fits a linear regression to the diabetes data by full-batch and stochastic gradient descent, and then fits a two-component Gaussian mixture to the Old Faithful eruptions with the EM algorithm.
+
+### Exercise 1
+
+Start a new chunk that loads the diabetes data bundled with **scikit-learn** as a data frame, and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk that loads the diabetes data bundled with scikit-learn as a data frame, and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-1-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True).frame
+print(diabetes.shape)
+diabetes.head()
+```
+
+###
+
+The 442 rows are diabetes patients, with ten measurements taken at the start of a study, such as age, body mass index, blood pressure, and six blood tests. The `target` is a measure of how far each patient's disease progressed a year later, and **scikit-learn** has already centered and scaled the ten features.
+
+### Exercise 2
+
+Change the code to standardize the ten features and the target, so each has mean 0 and standard deviation 1. Fit a linear regression exactly by least squares, and print its mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-2
+#| echo: false
+learnr2::question(
+  "Change the code to standardize the ten features and the target, so each has mean 0 and standard deviation 1. Fit a linear regression exactly by least squares, and print its mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-2-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True).frame
+scaled = (diabetes - diabetes.mean()) / diabetes.std(ddof=0)
+X, y = scaled.drop(columns="target").to_numpy(), scaled["target"].to_numpy()
+w_best = np.linalg.lstsq(X, y)[0]
+print("Least squares MSE:", round(np.mean((X @ w_best - y) ** 2), 3))
+```
+
+###
+
+Since the target is standardized, predicting 0 for everyone gives a mean squared error of exactly 1, and least squares brings it down to 0.482. That is the lowest any linear model can reach on these data, the target for the iterative methods below.
+
+### Exercise 3
+
+Change the code to fit the same model by full-batch gradient descent from all-zero weights, with step size 0.1, for 50 passes over the data. Show the mean squared error after 0, 1, 2, 5, 10, 20, and 50 passes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-3
+#| echo: false
+learnr2::question(
+  "Change the code to fit the same model by full-batch gradient descent from all-zero weights, with step size 0.1, for 50 passes over the data. Show the mean squared error after 0, 1, 2, 5, 10, 20, and 50 passes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-3-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True).frame
+scaled = (diabetes - diabetes.mean()) / diabetes.std(ddof=0)
+X, y = scaled.drop(columns="target").to_numpy(), scaled["target"].to_numpy()
+w, batch_mse = np.zeros(10), []
+for epoch in range(51):
+    batch_mse.append(np.mean((X @ w - y) ** 2))
+    w = w - 0.1 * 2 * X.T @ (X @ w - y) / len(y)
+passes = [0, 1, 2, 5, 10, 20, 50]
+pd.DataFrame({"passes": passes, "full_batch_mse": np.array(batch_mse)[passes]}).round(3)
+```
+
+###
+
+Full-batch gradient descent uses all 442 patients for every step, so one pass over the data is one step. After 10 steps its error is 0.489, close to the least squares 0.482.
+
+### Exercise 4
+
+Change the code to add *stochastic gradient descent*: each pass, shuffle the patients with seed 0 and take one step of size 0.01 on each minibatch of 10 patients. Add its mean squared error after the same passes to the table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-4
+#| echo: false
+learnr2::question(
+  "Change the code to add stochastic gradient descent: each pass, shuffle the patients with seed 0 and take one step of size 0.01 on each minibatch of 10 patients. Add its mean squared error after the same passes to the table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-4-answer
+#| echo: true
+diabetes = load_diabetes(as_frame=True).frame
+scaled = (diabetes - diabetes.mean()) / diabetes.std(ddof=0)
+X, y = scaled.drop(columns="target").to_numpy(), scaled["target"].to_numpy()
+w, batch_mse = np.zeros(10), []
+for epoch in range(51):
+    batch_mse.append(np.mean((X @ w - y) ** 2))
+    w = w - 0.1 * 2 * X.T @ (X @ w - y) / len(y)
+rng = np.random.default_rng(0)
+w, sgd_mse = np.zeros(10), []
+for epoch in range(51):
+    sgd_mse.append(np.mean((X @ w - y) ** 2))
+    order = rng.permutation(len(y))
+    for start in range(0, len(y), 10):
+        b = order[start:start + 10]
+        w = w - 0.01 * 2 * X[b].T @ (X[b] @ w - y[b]) / len(b)
+passes = [0, 1, 2, 5, 10, 20, 50]
+pd.DataFrame({
+    "passes": passes,
+    "full_batch_mse": np.array(batch_mse)[passes],
+    "sgd_mse": np.array(sgd_mse)[passes],
+}).round(3)
+```
+
+###
+
+After one pass, SGD's error is 0.530 against 0.626 for full-batch descent, because a pass gives SGD 45 small steps instead of one. Even if there are no duplicates, batch training can be wasteful, since early on in training the parameters are not well estimated, so it is not worth carefully evaluating the gradient.
+
+### Exercise 5
+
+Change the code to plot the mean squared error of both methods against the number of passes, from 0 to 50, with a horizontal line at the least squares error. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-5
+#| echo: false
+learnr2::question(
+  "Change the code to plot the mean squared error of both methods against the number of passes, from 0 to 50, with a horizontal line at the least squares error. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-5-answer
+#| echo: true
+#| fig-alt: "Line chart of mean squared error against passes over the data, from 0 to 50, for full-batch gradient descent and stochastic gradient descent, with a dashed line at the least squares error. Both start at 1, SGD drops close to the dashed line within a few passes, and full-batch descent gets there by about 10 passes."
+diabetes = load_diabetes(as_frame=True).frame
+scaled = (diabetes - diabetes.mean()) / diabetes.std(ddof=0)
+X, y = scaled.drop(columns="target").to_numpy(), scaled["target"].to_numpy()
+w_best = np.linalg.lstsq(X, y)[0]
+w, batch_mse = np.zeros(10), []
+for epoch in range(51):
+    batch_mse.append(np.mean((X @ w - y) ** 2))
+    w = w - 0.1 * 2 * X.T @ (X @ w - y) / len(y)
+rng = np.random.default_rng(0)
+w, sgd_mse = np.zeros(10), []
+for epoch in range(51):
+    sgd_mse.append(np.mean((X @ w - y) ** 2))
+    order = rng.permutation(len(y))
+    for start in range(0, len(y), 10):
+        b = order[start:start + 10]
+        w = w - 0.01 * 2 * X[b].T @ (X[b] @ w - y[b]) / len(b)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(batch_mse, label="full batch")
+ax.plot(sgd_mse, label="SGD")
+ax.axhline(np.mean((X @ w_best - y) ** 2), color="gray", linestyle="--", label="least squares")
+ax.legend()
+plt.show()
+```
+
+###
+
+SGD gets close to the best possible error within a few passes, but its curve wobbles around it rather than settling. The parameter estimates produced by SGD can be very unstable over time.
+
+### Exercise 6
+
+Download `faithful.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/optimization/data/faithful.csv` and save it as `data/faithful.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-6
+#| echo: false
+learnr2::question(
+  "Download faithful.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/optimization/data/faithful.csv and save it as data/faithful.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+optimization $ ls data
+faithful.csv
+```
+
+###
+
+`faithful.csv` records 272 eruptions of Old Faithful, giving each eruption's length and the wait until the next one, both in minutes.
+
+### Exercise 7
+
+Start a new chunk that reads `data/faithful.csv`, standardizes both columns, and prints the size of the result and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk that reads data/faithful.csv, standardizes both columns, and prints the size of the result and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-7-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+z = (faithful - faithful.mean()) / faithful.std(ddof=0)
+print(z.shape)
+z.head().round(3)
+```
+
+###
+
+The chapter standardizes the two columns before fitting, so that minutes of eruption and minutes of waiting are on the same scale. A *Gaussian mixture* with two components models the eruptions as coming from two Gaussian clusters, without knowing which eruption came from which.
+
+### Exercise 8
+
+Change the code to run one *E step* of EM for a two-component Gaussian mixture, starting from means (-1.5, 1.5) and (1.5, -1.5), covariances 0.1 times the identity, and equal weights. Show the first five responsibilities, and count the eruptions more likely in cluster 1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-8
+#| echo: false
+learnr2::question(
+  "Change the code to run one E step of EM for a two-component Gaussian mixture, starting from means (-1.5, 1.5) and (1.5, -1.5), covariances 0.1 times the identity, and equal weights. Show the first five responsibilities, and count the eruptions more likely in cluster 1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-8-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+z = ((faithful - faithful.mean()) / faithful.std(ddof=0)).to_numpy()
+weights = np.array([0.5, 0.5])
+means = np.array([[-1.5, 1.5], [1.5, -1.5]])
+covs = [0.1 * np.eye(2), 0.1 * np.eye(2)]
+dens = np.column_stack([p * multivariate_normal(m, S).pdf(z) for p, m, S in zip(weights, means, covs)])
+resp = dens / dens.sum(axis=1, keepdims=True)
+print("More likely in cluster 1:", (resp[:, 0] > 0.5).sum())
+pd.DataFrame(resp[:5], columns=["cluster_1", "cluster_2"]).round(3)
+```
+
+###
+
+The *responsibility* of a cluster for an eruption is the probability that the eruption came from it, given the current guesses for the parameters. The basic idea behind EM is to alternate between estimating the hidden variables (or missing values) during the E step (expectation step), and then using the fully observed data to compute the MLE during the M step (maximization step).
+
+### Exercise 9
+
+Change the code to run 50 iterations of EM, each an E step and then an *M step* that refits each cluster's weight, mean, and covariance from the responsibilities. Show the log likelihood at the E step of iterations 1, 2, 5, 10, 20, 30, 40, and 50. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-9
+#| echo: false
+learnr2::question(
+  "Change the code to run 50 iterations of EM, each an E step and then an M step that refits each cluster's weight, mean, and covariance from the responsibilities. Show the log likelihood at the E step of iterations 1, 2, 5, 10, 20, 30, 40, and 50. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-9-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+z = ((faithful - faithful.mean()) / faithful.std(ddof=0)).to_numpy()
+weights = np.array([0.5, 0.5])
+means = np.array([[-1.5, 1.5], [1.5, -1.5]])
+covs = [0.1 * np.eye(2), 0.1 * np.eye(2)]
+log_lik = []
+for iteration in range(1, 51):
+    dens = np.column_stack([p * multivariate_normal(m, S).pdf(z) for p, m, S in zip(weights, means, covs)])
+    log_lik.append(np.log(dens.sum(axis=1)).sum())
+    resp = dens / dens.sum(axis=1, keepdims=True)
+    n_k = resp.sum(axis=0)
+    weights, means = n_k / len(z), resp.T @ z / n_k[:, None]
+    covs = [(resp[:, k, None] * (z - means[k])).T @ (z - means[k]) / n_k[k] for k in range(2)]
+shown = [1, 2, 5, 10, 20, 30, 40, 50]
+pd.DataFrame({"iteration": shown, "log_likelihood": np.array(log_lik)[np.array(shown) - 1]}).round(1)
+```
+
+###
+
+The log likelihood never falls: it leaps from -7408.9 to -548.9, creeps to -541.5 by iteration 20, then climbs again to -385.5. As a consequence of this result, if you do not observe monotonic increase of the objective, you must have an error in your math and/or code.
+
+### Exercise 10
+
+Change the code to show each cluster's final weight, and its mean eruption length and waiting time converted back to minutes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-10
+#| echo: false
+learnr2::question(
+  "Change the code to show each cluster's final weight, and its mean eruption length and waiting time converted back to minutes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-10-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+z = ((faithful - faithful.mean()) / faithful.std(ddof=0)).to_numpy()
+weights = np.array([0.5, 0.5])
+means = np.array([[-1.5, 1.5], [1.5, -1.5]])
+covs = [0.1 * np.eye(2), 0.1 * np.eye(2)]
+for iteration in range(1, 51):
+    dens = np.column_stack([p * multivariate_normal(m, S).pdf(z) for p, m, S in zip(weights, means, covs)])
+    resp = dens / dens.sum(axis=1, keepdims=True)
+    n_k = resp.sum(axis=0)
+    weights, means = n_k / len(z), resp.T @ z / n_k[:, None]
+    covs = [(resp[:, k, None] * (z - means[k])).T @ (z - means[k]) / n_k[k] for k in range(2)]
+minutes = means * faithful.std(ddof=0).to_numpy() + faithful.mean().to_numpy()
+pd.DataFrame({
+    "weight": weights,
+    "eruption_min": minutes[:, 0],
+    "waiting_min": minutes[:, 1],
+}, index=["cluster_1", "cluster_2"]).round(2)
+```
+
+###
+
+EM ends with two kinds of eruption: 36% short ones, of about 2.04 minutes followed by a 54.48 minute wait, and 64% long ones, of about 4.29 minutes followed by a 79.97 minute wait. Of course, we need to iterate this process, since the expected values depend on the parameters, but the parameters depend on the expected values.
+
+### Exercise 11
+
+Change the code to draw three scatter plots of the standardized eruptions, colored by their responsibility for the first cluster, at the E steps of iterations 1, 25, and 50. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-11
+#| echo: false
+learnr2::question(
+  "Change the code to draw three scatter plots of the standardized eruptions, colored by their responsibility for the first cluster, at the E steps of iterations 1, 25, and 50. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-11-answer
+#| echo: true
+#| fig-alt: "Three scatter plots of 272 standardized eruptions, waiting time against eruption length, colored by responsibility for the first cluster at iterations 1, 25, and 50. At iterations 1 and 25 the colors split the points above and below a diagonal line, while at iteration 50 they split the short eruptions at the lower left from the long ones at the upper right."
+faithful = pd.read_csv("data/faithful.csv")
+z = ((faithful - faithful.mean()) / faithful.std(ddof=0)).to_numpy()
+weights = np.array([0.5, 0.5])
+means = np.array([[-1.5, 1.5], [1.5, -1.5]])
+covs = [0.1 * np.eye(2), 0.1 * np.eye(2)]
+snapshots = {}
+for iteration in range(1, 51):
+    dens = np.column_stack([p * multivariate_normal(m, S).pdf(z) for p, m, S in zip(weights, means, covs)])
+    resp = dens / dens.sum(axis=1, keepdims=True)
+    snapshots[iteration] = resp[:, 0]
+    n_k = resp.sum(axis=0)
+    weights, means = n_k / len(z), resp.T @ z / n_k[:, None]
+    covs = [(resp[:, k, None] * (z - means[k])).T @ (z - means[k]) / n_k[k] for k in range(2)]
+fig, axes = plt.subplots(1, 3, figsize=(9, 3.5))
+for ax, iteration in zip(axes, [1, 25, 50]):
+    ax.scatter(z[:, 0], z[:, 1], c=snapshots[iteration], cmap="coolwarm", s=10)
+    ax.set_title(f"iteration {iteration}")
+plt.show()
+```
+
+###
+
+For 25 iterations EM splits the eruptions along the wrong line, above and below the diagonal, where the log likelihood stalls near -540. Only then does it find the short and long eruptions, the split it keeps from about iteration 43 on.
+
+### Exercise 12
+
+Finish the plot. Give each panel equal axes and a title, add axis labels, a color bar for the responsibility, an overall title, a subtitle stating the main finding, a caption giving the source, light grids, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Give each panel equal axes and a title, add axis labels, a color bar for the responsibility, an overall title, a subtitle stating the main finding, a caption giving the source, light grids, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: stochastic-gradient-descent-and-em-12-answer
+#| echo: true
+#| fig-alt: "Finished set of three scatter plots of 272 standardized Old Faithful eruptions, waiting time against eruption length, colored from blue to red by responsibility for the first cluster, at iterations 1, 25, and 50 of EM, with a color bar. At iterations 1 and 25 the clusters split the points above and below the diagonal, and at iteration 50 they separate short eruptions from long ones, as the subtitle says."
+faithful = pd.read_csv("data/faithful.csv")
+z = ((faithful - faithful.mean()) / faithful.std(ddof=0)).to_numpy()
+weights = np.array([0.5, 0.5])
+means = np.array([[-1.5, 1.5], [1.5, -1.5]])
+covs = [0.1 * np.eye(2), 0.1 * np.eye(2)]
+snapshots = {}
+for iteration in range(1, 51):
+    dens = np.column_stack([p * multivariate_normal(m, S).pdf(z) for p, m, S in zip(weights, means, covs)])
+    resp = dens / dens.sum(axis=1, keepdims=True)
+    snapshots[iteration] = resp[:, 0]
+    n_k = resp.sum(axis=0)
+    weights, means = n_k / len(z), resp.T @ z / n_k[:, None]
+    covs = [(resp[:, k, None] * (z - means[k])).T @ (z - means[k]) / n_k[k] for k in range(2)]
+fig, axes = plt.subplots(1, 3, figsize=(10, 4.2))
+for ax, iteration in zip(axes, [1, 25, 50]):
+    points = ax.scatter(z[:, 0], z[:, 1], c=snapshots[iteration], cmap="coolwarm", s=10, vmin=0, vmax=1)
+    ax.set_aspect("equal")
+    ax.set_title(f"Iteration {iteration}", fontsize=10)
+    ax.set_xlabel("Eruption length (standardized)")
+    ax.set_ylabel("Waiting time (standardized)")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+fig.suptitle("EM for a Two-Component Gaussian Mixture on Old Faithful", fontweight="bold")
+fig.text(0.5, 0.885, "EM first splits the eruptions along the wrong line, then finds the short and the long ones",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: 272 Old Faithful eruptions, R's faithful data", fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 0.92, 0.9])
+fig.colorbar(points, ax=axes, label="Responsibility of cluster 1", shrink=0.8)
+plt.show()
+```
+
+###
+
+EM only promises a local optimum, and this start led it to a poor split that it took dozens of iterations to escape. We will therefore have to be satisfied with finding a local optimum.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: stochastic-gradient-descent-and-em-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows 272 Old Faithful eruptions, waiting time against eruption length, colored by how responsible the first cluster is for each, at three iterations of EM. At iterations 1 and 25 the two clusters split the points above and below a diagonal, but by iteration 50 they separate the short eruptions from the long ones.
+
+###
+
+Computing the MLE of a GMM often suffers from numerical problems and overfitting. A cluster can shrink onto a single point and make the likelihood infinite, which is why the chapter recommends MAP estimation with a prior on the covariances.
+
+## Summary
+
+This tutorial covered [Chapter 8: Optimization](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=305) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **NumPy** and **SciPy** to run gradient descent, line search, and Newton's method on the chapter's own loss function, stochastic gradient descent on diabetes data bundled with **scikit-learn**, and the EM algorithm on the Old Faithful geyser, and **Matplotlib** to plot the results.
+
+For more, see the **SciPy** tutorial on [optimization](https://docs.scipy.org/doc/scipy/tutorial/optimize.html) and the **scikit-learn** user guide on [Gaussian mixture models](https://scikit-learn.org/stable/modules/mixture.html), which fits them by EM.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `optimization` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your optimization repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/optimization/blob/main/work.qmd
+```
+
+###
+
+Adaptive methods such as AdaGrad, RMSProp, and Adam give each parameter its own step size, scaled by the size of its recent gradients. Adam is the usual default for training the neural networks of the book's later chapters.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/optimization/work.html
+```
+
+###
+
+When the loss has no gradient at all, such as the validation error as a function of a model's settings, the chapter turns to *blackbox optimization*. The simplest version is grid search, which tries every combination of settings and keeps the best.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "optimization")
+```
