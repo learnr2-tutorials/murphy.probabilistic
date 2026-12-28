@@ -1,0 +1,1115 @@
+---
+title: "Probability: Multivariate Models"
+subtitle: "Correlation and Simpson's paradox in Antarctic penguins, and a mixture of two Gaussians for the Old Faithful geyser."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 3
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.mixture import GaussianMixture
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 3: Probability: Multivariate Models](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=107) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[pandas](https://pandas.pydata.org/docs/)** and **[NumPy](https://numpy.org/doc/stable/)** to measure how penguin bills vary together, **[scikit-learn](https://scikit-learn.org/stable/)** to fit a mixture of Gaussians to the eruptions of a geyser, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `probability-multivariate`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Probability: Multivariate Models"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named probability-multivariate. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Probability: Multivariate Models\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+A *joint distribution* describes several random variables at once, including how each one depends on the others. Every model in this chapter, from the multivariate Gaussian to the mixture model, is a joint distribution.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, along with Gaussian mixture models from **scikit-learn**. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, along with Gaussian mixture models from scikit-learn. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.mixture import GaussianMixture
+```
+
+###
+
+**[SciPy](https://docs.scipy.org/doc/scipy/)** has the multivariate Gaussian itself, with its density and random draws, in its `stats` module. The chapter's own notebook loads the penguin data through **[seaborn](https://seaborn.pydata.org/)**, a plotting library built on **Matplotlib** that ships a few practice datasets.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `probability-multivariate` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the probability-multivariate repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-multivariate $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+Both datasets in this tutorial are ones the book's notebooks use, and both ship with R as practice data. Each has a structure that a single summary number hides.
+
+## Covariance, correlation and Simpson's paradox
+
+This section measures how the length and depth of penguin bills vary together, first across all penguins and then within each species.
+
+### Exercise 1
+
+Download `penguins.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/probability-multivariate/data/penguins.csv` and save it as `data/penguins.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-1
+#| echo: false
+learnr2::question(
+  "Download penguins.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/probability-multivariate/data/penguins.csv and save it as data/penguins.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-multivariate $ ls data
+penguins.csv
+```
+
+###
+
+`penguins.csv` holds measurements of penguins of three species, taken by Kristen Gorman at Palmer Station, Antarctica, from 2007 to 2009. This copy comes from the **[palmerpenguins](https://allisonhorst.github.io/palmerpenguins/)** R package, which released the data into the public domain.
+
+### Exercise 2
+
+Add a chunk that reads `data/penguins.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/penguins.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-2-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv")
+print(penguins.shape)
+penguins.head()
+```
+
+###
+
+The table has 344 rows, one per penguin, and 8 columns, with bill length and bill depth in millimeters and body mass in grams. The fourth penguin, an Adelie from Torgersen island, has no measurements at all.
+
+### Exercise 3
+
+Change the code to count the missing values in each column. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-3
+#| echo: false
+learnr2::question(
+  "Change the code to count the missing values in each column. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-3-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv")
+penguins.isna().sum()
+```
+
+###
+
+Each of the four measurements is missing for 2 penguins, and sex is missing for 11. Filling in a missing value from the values that are observed is called *missing value imputation*, and the chapter does it with a multivariate Gaussian.
+
+### Exercise 4
+
+Change the code to drop the penguins whose bill measurements are missing, then count the penguins of each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-4
+#| echo: false
+learnr2::question(
+  "Change the code to drop the penguins whose bill measurements are missing, then count the penguins of each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-4-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+penguins["species"].value_counts()
+```
+
+###
+
+That leaves 342 penguins: 151 Adelie, 123 Gentoo, and 68 Chinstrap. The species column splits the rows into three groups, and each group can behave differently from the whole.
+
+### Exercise 5
+
+Change the code to show the covariance matrix of bill length, bill depth, and body mass. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-5
+#| echo: false
+learnr2::question(
+  "Change the code to show the covariance matrix of bill length, bill depth, and body mass. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-5-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+penguins[["bill_length_mm", "bill_depth_mm", "body_mass_g"]].cov().round(2)
+```
+
+###
+
+Covariances can be between negative and positive infinity. Body mass, measured in grams, has a variance of 643,131.08, while bill length and bill depth have a covariance of only -2.53, so the size of a covariance says more about the units than about the strength of a relationship.
+
+### Exercise 6
+
+Change the code to show the correlation matrix of the same three columns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-6
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation matrix of the same three columns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-6-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+penguins[["bill_length_mm", "bill_depth_mm", "body_mass_g"]].corr().round(3)
+```
+
+###
+
+A *correlation* divides a covariance by the two standard deviations, so it has no units and always lies between -1 and 1. Bill length and bill depth have a correlation of -0.235, so across all penguins a longer bill tends to be a shallower one.
+
+### Exercise 7
+
+Change the code to show the correlation between bill length and bill depth within each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-7
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation between bill length and bill depth within each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-7-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+(
+    penguins.groupby("species")[["bill_length_mm", "bill_depth_mm"]]
+    .corr()
+    .xs("bill_length_mm", level=1)["bill_depth_mm"]
+    .round(3)
+)
+```
+
+###
+
+Simpson’s paradox says that a statistical trend or relationship that appears in several different groups of data can disappear or reverse sign when these groups are combined. Within each species the correlation is positive, from 0.391 for Adelie to 0.654 for Chinstrap, yet all 342 penguins together give -0.235.
+
+### Exercise 8
+
+In your own words, what is Simpson's paradox?
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-8
+#| echo: false
+learnr2::question(
+  "In your own words, what is Simpson's paradox?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Simpson's paradox is when a relationship that holds inside each group of the data weakens, vanishes, or flips sign once the groups are pooled. Here bill length and bill depth rise together within every species, but fall together across all penguins.
+
+###
+
+It is well known that “correlation does not imply causation”. The negative correlation across all penguins comes from mixing three species with different bills, not from anything that ties a bill's length to its depth.
+
+### Exercise 9
+
+Change the code to keep only the Gentoo penguins, and show the mean of their bill length and bill depth and the covariance matrix of the two. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-9
+#| echo: false
+learnr2::question(
+  "Change the code to keep only the Gentoo penguins, and show the mean of their bill length and bill depth and the covariance matrix of the two. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-9-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+gentoo = penguins.loc[penguins["species"] == "Gentoo", ["bill_length_mm", "bill_depth_mm"]]
+print(gentoo.mean().round(2))
+gentoo.cov().round(2)
+```
+
+###
+
+The most widely used joint probability distribution for continuous random variables is the multivariate Gaussian or multivariate normal (MVN). Its two parameters are a mean vector and a covariance matrix, which for Gentoo bills are a mean of 47.50 mm by 14.98 mm and a covariance of 1.95 between length and depth.
+
+### Exercise 10
+
+Change the code to add each Gentoo penguin's straight-line distance and Mahalanobis distance from the Gentoo mean. Show the five penguins with the largest Mahalanobis distance. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-10
+#| echo: false
+learnr2::question(
+  "Change the code to add each Gentoo penguin's straight-line distance and Mahalanobis distance from the Gentoo mean. Show the five penguins with the largest Mahalanobis distance. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-10-answer
+#| echo: true
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+gentoo = penguins.loc[penguins["species"] == "Gentoo", ["bill_length_mm", "bill_depth_mm"]]
+gap = (gentoo - gentoo.mean()).to_numpy()
+precision = np.linalg.inv(gentoo.cov().to_numpy())
+(
+    gentoo.assign(
+        distance=np.sqrt((gap ** 2).sum(axis=1)),
+        mahalanobis=np.sqrt(np.einsum("ij,jk,ik->i", gap, precision, gap)),
+    )
+    .sort_values("mahalanobis", ascending=False)
+    .head()
+    .round(2)
+)
+```
+
+###
+
+The *Mahalanobis distance* measures how far a point is from the mean in units set by the covariance matrix, and points at the same Mahalanobis distance have the same Gaussian density. The Gentoo with a 44.4 mm bill is only 3.87 mm from the mean, yet it is the most unusual, at 4.06, because a bill 17.3 mm deep is rare for one so short.
+
+### Exercise 11
+
+Change the code to make a scatter plot of bill depth against bill length for all 342 penguins, with one color for each species. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-11
+#| echo: false
+learnr2::question(
+  "Change the code to make a scatter plot of bill depth against bill length for all 342 penguins, with one color for each species. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-11-answer
+#| echo: true
+#| fig-alt: "Scatter plot of bill depth against bill length for 342 penguins, colored by species. Adelie penguins form a cloud of short, deep bills at the upper left, Chinstrap penguins a cloud of long, deep bills at the upper right, and Gentoo penguins a cloud of long, shallow bills at the lower right."
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for name, group in penguins.groupby("species"):
+    ax.scatter(group["bill_length_mm"], group["bill_depth_mm"], label=name)
+ax.legend()
+plt.show()
+```
+
+###
+
+Each species forms its own cloud, and within each cloud the points rise to the right. The Gentoo cloud sits below the other two, with long but shallow bills, and that is what drags the overall trend downward.
+
+### Exercise 12
+
+Finish the plot. Add a fitted straight line for each species and a dashed one for all penguins together, a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-12
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a fitted straight line for each species and a dashed one for all penguins together, a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: covariance-correlation-and-simpsons-paradox-12-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of bill depth against bill length for 342 penguins, colored by species, with a rising fitted line through each species and a dashed falling line through all penguins together. The subtitle says that bill depth rises with bill length within every species but falls across all penguins."
+penguins = pd.read_csv("data/penguins.csv").dropna(subset=["bill_length_mm", "bill_depth_mm"])
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for name, group in penguins.groupby("species"):
+    points = ax.scatter(group["bill_length_mm"], group["bill_depth_mm"], alpha=0.6, label=name)
+    slope, intercept = np.polyfit(group["bill_length_mm"], group["bill_depth_mm"], 1)
+    x = np.array([group["bill_length_mm"].min(), group["bill_length_mm"].max()])
+    ax.plot(x, intercept + slope * x, color=points.get_facecolor()[0][:3])
+slope, intercept = np.polyfit(penguins["bill_length_mm"], penguins["bill_depth_mm"], 1)
+x = np.array([penguins["bill_length_mm"].min(), penguins["bill_length_mm"].max()])
+ax.plot(x, intercept + slope * x, color="black", linestyle="--", label="All penguins")
+fig.suptitle("Bill Depth by Bill Length for 342 Penguins", fontweight="bold")
+ax.set_title("Depth rises with length within every species, but falls across all penguins",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Bill length (mm)")
+ax.set_ylabel("Bill depth (mm)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Palmer Station penguins (Gorman et al.), via the palmerpenguins R package",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+A bivariate Gaussian fit to each species would have elliptical contours, each tilted up to the right like its line. The eigenvectors determine the orientation of the ellipse, and the eigenvalues determine how elongated it is.
+
+### Exercise 13
+
+Describe what this graphic shows.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-13
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows bill depth against bill length for 342 penguins, one color per species, with a fitted line for each species and a dashed line for all of them. Every species' line rises, but the dashed line falls, which is Simpson's paradox.
+
+###
+
+Another famous example concerns the positive correlation between birth rates and the presence of storks (a kind of bird). Of course, the true reason for the correlation is more likely due to hidden factors, such as increased living standards and hence more food.
+
+### Exercise 14
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add penguin correlation analysis
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: covariance-correlation-and-simpsons-paradox-14
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add penguin correlation analysis\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-multivariate $ git log --oneline -3
+5d2e8b4 Add penguin correlation analysis
+a91c3f0 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The chapter's own picture of Simpson's paradox uses the Iris data, in which sepal width falls with sepal length overall but rises within each species. Its notebook draws the same picture for these penguins.
+
+## Mixture models
+
+This section fits a mixture of two Gaussians to the eruptions of the Old Faithful geyser.
+
+### Exercise 1
+
+Download `faithful.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/probability-multivariate/data/faithful.csv` and save it as `data/faithful.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-1
+#| echo: false
+learnr2::question(
+  "Download faithful.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/probability-multivariate/data/faithful.csv and save it as data/faithful.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+probability-multivariate $ ls data
+faithful.csv  penguins.csv
+```
+
+###
+
+`faithful.csv` holds eruptions of the Old Faithful geyser in Yellowstone National Park, with the length of each eruption and the waiting time until the next one, both in minutes. It is the `faithful` data frame that ships with R, and the book's notebooks use the same data.
+
+### Exercise 2
+
+Start a new chunk at the bottom of `work.qmd` that reads `data/faithful.csv` and shows its summary statistics. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-2
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd that reads data/faithful.csv and shows its summary statistics. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-2-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+faithful.describe().round(2)
+```
+
+###
+
+The 272 eruptions last from 1.60 to 5.10 minutes, and their median, 4.00, sits well above their mean, 3.49. A mean so far from the median is a hint that the values do not form one symmetric bump.
+
+### Exercise 3
+
+Change the code to split the eruptions at 3 minutes, and show the number of eruptions in each group and their average length and waiting time. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-3
+#| echo: false
+learnr2::question(
+  "Change the code to split the eruptions at 3 minutes, and show the number of eruptions in each group and their average length and waiting time. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-3-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+(
+    faithful.assign(group=np.where(faithful["eruptions"] < 3, "short", "long"))
+    .groupby("group")
+    .agg(count=("eruptions", "size"), eruptions=("eruptions", "mean"), waiting=("waiting", "mean"))
+    .round(2)
+)
+```
+
+###
+
+The 97 short eruptions average 2.04 minutes and are followed by waits of 54.49 minutes, while the 175 long ones average 4.29 minutes and waits of 79.99 minutes. Data that falls into separate groups like this needs a model with more than one bump.
+
+### Exercise 4
+
+Change the code to show the correlation between eruption length and waiting time for all eruptions, and within each of the two groups. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the correlation between eruption length and waiting time for all eruptions, and within each of the two groups. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-4-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+faithful["group"] = np.where(faithful["eruptions"] < 3, "short", "long")
+print("All eruptions:", round(faithful["eruptions"].corr(faithful["waiting"]), 3))
+faithful.groupby("group").apply(lambda g: g["eruptions"].corr(g["waiting"])).round(3)
+```
+
+###
+
+Across all 272 eruptions the correlation is 0.901, but it is only 0.29 within the short group and 0.373 within the long one. Most of the overall correlation comes from the gap between the two groups, not from a trend inside either.
+
+### Exercise 5
+
+Change the code to fit a Gaussian mixture model with two components, with seed 0, to eruption length and waiting time. Show each component's weight and mean. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-5
+#| echo: false
+learnr2::question(
+  "Change the code to fit a Gaussian mixture model with two components, with seed 0, to eruption length and waiting time. Show each component's weight and mean. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-5-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+gmm = GaussianMixture(n_components=2, random_state=0).fit(faithful)
+pd.DataFrame(gmm.means_, columns=["eruptions", "waiting"]).assign(weight=gmm.weights_).round(3)
+```
+
+###
+
+One way to create more complex probability models is to take a convex combination of simple distributions. This *mixture model* gives its two Gaussians weights of 0.356 and 0.644, and their means, 2.037 and 4.29 minutes, match the averages of the groups split at 3 minutes.
+
+### Exercise 6
+
+Change the code to show, for each component, the standard deviations of eruption length and waiting time and the correlation between them, all from the component's covariance matrix. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-6
+#| echo: false
+learnr2::question(
+  "Change the code to show, for each component, the standard deviations of eruption length and waiting time and the correlation between them, all from the component's covariance matrix. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-6-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+gmm = GaussianMixture(n_components=2, random_state=0).fit(faithful)
+pd.DataFrame({
+    "sd_eruptions": np.sqrt(gmm.covariances_[:, 0, 0]),
+    "sd_waiting": np.sqrt(gmm.covariances_[:, 1, 1]),
+    "correlation": gmm.covariances_[:, 0, 1]
+    / np.sqrt(gmm.covariances_[:, 0, 0] * gmm.covariances_[:, 1, 1]),
+}).round(3)
+```
+
+###
+
+Each component has its own covariance matrix, and their correlations, 0.286 and 0.38, are close to the ones within the groups split at 3 minutes. A *Gaussian mixture model*, or GMM, can fit two weak correlations inside two clusters where a single Gaussian would see one strong one.
+
+### Exercise 7
+
+Change the code to show, for the first five eruptions, the probability that each component produced it. Also count the eruptions that each component is more likely to have produced. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-7
+#| echo: false
+learnr2::question(
+  "Change the code to show, for the first five eruptions, the probability that each component produced it. Also count the eruptions that each component is more likely to have produced. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-7-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+gmm = GaussianMixture(n_components=2, random_state=0).fit(faithful)
+print(pd.Series(gmm.predict(faithful)).value_counts().sort_index())
+faithful.assign(
+    component_0=gmm.predict_proba(faithful)[:, 0],
+    component_1=gmm.predict_proba(faithful)[:, 1],
+).head().round(3)
+```
+
+###
+
+The probability that a component produced an eruption, found with Bayes' rule, is called that component's *responsibility* for the eruption. Giving each eruption to the component with the larger responsibility puts 97 in the short component and 175 in the long one.
+
+### Exercise 8
+
+Change the code to show only the eruptions for which the short component's responsibility is between 1% and 99%. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-8
+#| echo: false
+learnr2::question(
+  "Change the code to show only the eruptions for which the short component's responsibility is between 1% and 99%. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-8-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+gmm = GaussianMixture(n_components=2, random_state=0).fit(faithful)
+faithful = faithful.assign(component_0=gmm.predict_proba(faithful)[:, 0])
+faithful[faithful["component_0"].between(0.01, 0.99)].round(3)
+```
+
+###
+
+Only 2 of the 272 eruptions are in doubt, and both sit between the groups, at 2.9 and 3.067 minutes. Choosing one component for each eruption is *hard clustering*, while splitting an eruption between components by its responsibilities is *soft clustering*.
+
+### Exercise 9
+
+Change the code to use the fitted mixture, with its seed of 0, to simulate 272 new eruptions. Show how many come from each component, and their average length and waiting time. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mixture-models-9
+#| echo: false
+learnr2::question(
+  "Change the code to use the fitted mixture, with its seed of 0, to simulate 272 new eruptions. Show how many come from each component, and their average length and waiting time. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-9-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+gmm = GaussianMixture(n_components=2, random_state=0).fit(faithful)
+draws, component = gmm.sample(272)
+(
+    pd.DataFrame(draws, columns=["eruptions", "waiting"])
+    .assign(component=component)
+    .groupby("component")
+    .agg(count=("eruptions", "size"), eruptions=("eruptions", "mean"), waiting=("waiting", "mean"))
+    .round(2)
+)
+```
+
+###
+
+A mixture tells a *generative story*: to make an eruption, first pick a component with probability equal to its weight, then draw a point from that component's Gaussian. The 272 simulated eruptions split 99 and 173 between the components, close to the 97 and 175 of the real data.
+
+### Exercise 10
+
+Change the code to make a scatter plot of waiting time against eruption length for the 272 real eruptions, colored by the component each is more likely to come from. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mixture-models-10
+#| echo: false
+learnr2::question(
+  "Change the code to make a scatter plot of waiting time against eruption length for the 272 real eruptions, colored by the component each is more likely to come from. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-10-answer
+#| echo: true
+#| fig-alt: "Scatter plot of waiting time against eruption length for 272 eruptions of Old Faithful, colored by mixture component. One cluster of short eruptions with short waits sits at the lower left, and a larger cluster of long eruptions with long waits sits at the upper right."
+faithful = pd.read_csv("data/faithful.csv")
+gmm = GaussianMixture(n_components=2, random_state=0).fit(faithful)
+faithful["component"] = gmm.predict(faithful)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for component, group in faithful.groupby("component"):
+    ax.scatter(group["eruptions"], group["waiting"], label=f"component {component}")
+ax.legend()
+plt.show()
+```
+
+###
+
+The two clusters barely touch, with only a few eruptions lasting between 2.5 and 3.5 minutes. Within each cluster the points scatter with only a slight upward tilt, as the component correlations of 0.286 and 0.38 said.
+
+### Exercise 11
+
+Finish the plot. Draw the fitted mixture's density as contour lines and mark each component's mean, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mixture-models-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Draw the fitted mixture's density as contour lines and mark each component's mean, and add a title, a subtitle stating the main finding, axis labels with units, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mixture-models-11-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of waiting time against eruption length for 272 eruptions of Old Faithful, colored by mixture component, with gray contour lines of the fitted mixture's density forming two sets of ellipses and a black cross at each component's mean. The subtitle says that two Gaussians, one for short eruptions with short waits and one for long eruptions with long waits, fit the data."
+faithful = pd.read_csv("data/faithful.csv")
+gmm = GaussianMixture(n_components=2, random_state=0).fit(faithful)
+faithful["component"] = gmm.predict(faithful)
+grid_x, grid_y = np.meshgrid(np.linspace(1.3, 5.5, 200), np.linspace(38, 100, 200))
+grid = pd.DataFrame({"eruptions": grid_x.ravel(), "waiting": grid_y.ravel()})
+density = np.exp(gmm.score_samples(grid)).reshape(grid_x.shape)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+names = {0: f"Short eruptions ({gmm.weights_[0]:.0%})", 1: f"Long eruptions ({gmm.weights_[1]:.0%})"}
+for component, group in faithful.groupby("component"):
+    ax.scatter(group["eruptions"], group["waiting"], alpha=0.6, label=names[component])
+ax.contour(grid_x, grid_y, density, levels=8, colors="gray", linewidths=0.8)
+ax.scatter(gmm.means_[:, 0], gmm.means_[:, 1], marker="x", s=80, color="black", label="Component means")
+fig.suptitle("Waiting Time by Eruption Length at Old Faithful", fontweight="bold")
+ax.set_title("Two Gaussians fit the eruptions: short ones with short waits, long ones with long waits",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Eruption length (minutes)")
+ax.set_ylabel("Waiting time to next eruption (minutes)")
+ax.legend(frameon=False, loc="upper left")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Old Faithful geyser data (Härdle 1991), as shipped with R",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Each mixture component is represented by a different set of elliptical contours. Here the long component's ellipses are wider, since its eruption lengths vary more, with a standard deviation of 0.412 minutes against 0.263.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: mixture-models-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows waiting time against eruption length for 272 eruptions of Old Faithful, colored by mixture component, with the fitted mixture's density drawn as contour lines. Two sets of ellipses, centered on the two crosses, cover a cluster of short eruptions with short waits and a cluster of long eruptions with long waits.
+
+###
+
+A probabilistic graphical model or PGM is a joint probability distribution that uses a graph structure to encode conditional independence assumptions. A Gaussian mixture is one, with an arrow from each eruption's hidden component to its two measurements.
+
+## Summary
+
+This tutorial covered [Chapter 3: Probability: Multivariate Models](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=107) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **pandas** and **NumPy** to measure how penguin bills vary together, **scikit-learn** to fit a mixture of Gaussians to the eruptions of a geyser, and **Matplotlib** to plot both.
+
+For more, see the *Stanford Encyclopedia of Philosophy* entry on [Simpson's paradox](https://plato.stanford.edu/entries/paradox-simpson/) and the **scikit-learn** user guide on [Gaussian mixture models](https://scikit-learn.org/stable/modules/mixture.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `probability-multivariate` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your probability-multivariate repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/probability-multivariate/blob/main/work.qmd
+```
+
+###
+
+When a Gaussian prior meets a Gaussian likelihood, the posterior is Gaussian too. Thus Gaussians are closed under Bayesian conditioning.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/probability-multivariate/work.html
+```
+
+###
+
+In the chapter's water sprinkler network, seeing wet grass makes rain more likely, but then learning that the sprinkler was on makes rain less likely again. This negative mutual interaction between multiple causes of some observations is called the explaining away effect, also known as Berkson’s paradox.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "probability-multivariate")
+```

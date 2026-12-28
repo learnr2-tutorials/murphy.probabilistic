@@ -1,0 +1,1083 @@
+---
+title: "Decision Theory"
+subtitle: "Choosing thresholds, costs, and ROC and precision-recall curves for a breast cancer classifier, and testing whether a coin is fair with Bayes factors and p-values."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 5
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats
+from scipy.special import betaln
+from sklearn.datasets import load_breast_cancer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (average_precision_score, confusion_matrix,
+                             precision_recall_curve, roc_auc_score, roc_curve)
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 5: Decision Theory](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=197) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[scikit-learn](https://scikit-learn.org/stable/)** to turn a breast cancer classifier's probabilities into decisions and to draw its ROC and precision-recall curves, **[SciPy](https://docs.scipy.org/doc/scipy/)** to test whether a coin is fair with Bayes factors and p-values, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `decision-theory`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Decision Theory"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named decision-theory. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Decision Theory\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+Bayes' rule turns data into beliefs, in the form of a posterior distribution. However, at the end of the day, we need to turn our beliefs into actions that we can perform in the world.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface, **SciPy**'s statistics module and its log beta function, and the **scikit-learn** tools for the breast cancer data, logistic regression, classifier metrics, train-test splits, pipelines, and standardizing. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface, SciPy's statistics module and its log beta function, and the scikit-learn tools for the breast cancer data, logistic regression, classifier metrics, train-test splits, pipelines, and standardizing. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats
+from scipy.special import betaln
+from sklearn.datasets import load_breast_cancer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (average_precision_score, confusion_matrix,
+                             precision_recall_curve, roc_auc_score, roc_curve)
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+```
+
+###
+
+The breast cancer data ships inside **scikit-learn**, so this tutorial downloads nothing. The `metrics` module of **scikit-learn** holds every score in the first section, and **[statsmodels](https://www.statsmodels.org/)** is the usual home for classical hypothesis tests beyond the ones **SciPy** offers.
+
+## Classification decisions, ROC and PR curves
+
+This section turns a classifier's probabilities that a breast tumor is malignant into decisions, and compares two classifiers across every threshold.
+
+### Exercise 1
+
+Add a chunk that loads the breast cancer data bundled with **scikit-learn** as a data frame. Print its size, the names of its two classes, and how many tumors have each target value. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-1
+#| echo: false
+learnr2::question(
+  "Add a chunk that loads the breast cancer data bundled with scikit-learn as a data frame. Print its size, the names of its two classes, and how many tumors have each target value. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-1-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+print(cancer.data.shape)
+print(cancer.target_names)
+cancer.target.value_counts()
+```
+
+###
+
+The data describe 569 breast masses, sampled with a fine needle at the University of Wisconsin, by 30 measurements of the cell nuclei in each image. The class names come in the order malignant, benign, so a target of 0 means malignant and 1 means benign, the reverse of the usual coding for a test that looks for cancer.
+
+### Exercise 2
+
+Change the code to make a column that is 1 for malignant tumors and 0 for benign ones. Show how many tumors are malignant and what percentage that is. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-2
+#| echo: false
+learnr2::question(
+  "Change the code to make a column that is 1 for malignant tumors and 0 for benign ones. Show how many tumors are malignant and what percentage that is. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-2-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+print("Malignant tumors:", malignant.sum())
+print("Percent malignant:", round(100 * malignant.mean(), 1))
+```
+
+###
+
+With malignant as the positive class, a *true positive* is a cancer that is caught and a *false negative* is a cancer that is missed. With 212 of 569 tumors malignant, 37.3%, the two classes are unequal in size but not badly imbalanced.
+
+### Exercise 3
+
+Change the code to split the tumors into a 70% training set and a 30% test set, with seed 42, keeping the share of malignant tumors the same in both. Show the size of each set and its number of malignant tumors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-3
+#| echo: false
+learnr2::question(
+  "Change the code to split the tumors into a 70% training set and a 30% test set, with seed 42, keeping the share of malignant tumors the same in both. Show the size of each set and its number of malignant tumors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-3-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+pd.DataFrame({
+    "set": ["train", "test"],
+    "tumors": [len(y_train), len(y_test)],
+    "malignant": [y_train.sum(), y_test.sum()],
+})
+```
+
+###
+
+The training set has 398 tumors, 148 of them malignant, and the test set has 171, of which 64 are malignant. Splitting so that each set keeps the same share of each class is called *stratifying*, and it matters most when one class is small.
+
+### Exercise 4
+
+Change the code to fit a logistic regression on all 30 measurements, standardized, to the training tumors. Predict each test tumor's probability of being malignant, call it malignant when that probability is at least 0.5, and show the confusion matrix. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-4
+#| echo: false
+learnr2::question(
+  "Change the code to fit a logistic regression on all 30 measurements, standardized, to the training tumors. Predict each test tumor's probability of being malignant, call it malignant when that probability is at least 0.5, and show the confusion matrix. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-4-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+prob = model.predict_proba(X_test)[:, 1]
+pd.DataFrame(
+    confusion_matrix(y_test, (prob >= 0.5).astype(int)),
+    index=["true benign", "true malignant"],
+    columns=["called benign", "called malignant"],
+)
+```
+
+###
+
+A *confusion matrix* counts every combination of true and predicted class. At a threshold of 0.5 the model catches 60 of the 64 malignant tumors and raises 1 false alarm among the 107 benign ones.
+
+### Exercise 5
+
+Change the code to show, for thresholds of 0.1, 0.3, 0.5, 0.7, and 0.9, the true positive rate, the false positive rate, and the precision on the test tumors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-5
+#| echo: false
+learnr2::question(
+  "Change the code to show, for thresholds of 0.1, 0.3, 0.5, 0.7, and 0.9, the true positive rate, the false positive rate, and the precision on the test tumors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-5-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+prob = model.predict_proba(X_test)[:, 1]
+rows = []
+for threshold in [0.1, 0.3, 0.5, 0.7, 0.9]:
+    tn, fp, fn, tp = confusion_matrix(y_test, (prob >= threshold).astype(int)).ravel()
+    rows.append({"threshold": threshold, "tpr": tp / (tp + fn), "fpr": fp / (fp + tn),
+                 "precision": tp / (tp + fp)})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+Lowering the threshold from 0.9 to 0.1 raises the true positive rate from 0.797 to 0.984, at the price of a false positive rate that rises from 0 to 0.065. Plotting one rate against the other at every threshold traces a *receiver operating characteristic*, or ROC, curve.
+
+### Exercise 6
+
+Suppose missing a malignant tumor costs 5 times as much as a false alarm, so decision theory says to call a tumor malignant when its probability is above 1/6. Change the code to compare the total cost of the 0.5 and 1/6 thresholds. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-6
+#| echo: false
+learnr2::question(
+  "Suppose missing a malignant tumor costs 5 times as much as a false alarm, so decision theory says to call a tumor malignant when its probability is above 1/6. Change the code to compare the total cost of the 0.5 and 1/6 thresholds. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-6-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+prob = model.predict_proba(X_test)[:, 1]
+rows = []
+for threshold in [0.5, 1 / 6]:
+    tn, fp, fn, tp = confusion_matrix(y_test, (prob > threshold).astype(int)).ravel()
+    rows.append({"threshold": threshold, "false_negatives": fn, "false_positives": fp,
+                 "total_cost": 5 * fn + fp})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+When a false negative costs 5 times as much as a false positive, the decision that minimizes expected loss calls a tumor malignant once its probability passes 1/(1 + 5), or 1/6. On the test tumors that threshold cuts the total cost from 21 to 9, trading 3 more false alarms for 3 fewer missed cancers.
+
+### Exercise 7
+
+Change the code to let the model refuse to decide whenever its larger class probability is below 0.9. Show how many test tumors it refuses, and how many mistakes it makes at 0.5 on all tumors and on the rest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-7
+#| echo: false
+learnr2::question(
+  "Change the code to let the model refuse to decide whenever its larger class probability is below 0.9. Show how many test tumors it refuses, and how many mistakes it makes at 0.5 on all tumors and on the rest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-7-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+model = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+prob = model.predict_proba(X_test)[:, 1]
+wrong = (prob >= 0.5).astype(int) != y_test
+decided = np.maximum(prob, 1 - prob) >= 0.9
+print("Refused:", (~decided).sum())
+print("Mistakes on all tumors:", wrong.sum())
+print("Mistakes on the rest:", wrong[decided].sum())
+```
+
+###
+
+Refusing to decide, the *reject option*, on the 19 tumors the model is least sure of leaves only 1 mistake among the other 152, against 5 among all 171. This is particularly important in domains such as medicine and finance where we may be risk averse.
+
+### Exercise 8
+
+Change the code to fit a second logistic regression that uses only the mean texture of the cells. Show the area under the ROC curve of both models on the test tumors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-8
+#| echo: false
+learnr2::question(
+  "Change the code to fit a second logistic regression that uses only the mean texture of the cells. Show the area under the ROC curve of both models on the test tumors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-8-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+full = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+texture = LogisticRegression().fit(X_train[["mean texture"]], y_train)
+probs = {
+    "all 30 measurements": full.predict_proba(X_test)[:, 1],
+    "mean texture only": texture.predict_proba(X_test[["mean texture"]])[:, 1],
+}
+pd.Series({name: roc_auc_score(y_test, prob) for name, prob in probs.items()}, name="auc").round(3)
+```
+
+###
+
+The *area under the curve*, or AUC, sums up an ROC curve in one number, from 0.5 for random guessing to 1 for a model that ranks every malignant tumor above every benign one. The full model scores 0.998, and the texture model only 0.818.
+
+### Exercise 9
+
+In your own words, what is an ROC curve?
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-9
+#| echo: false
+learnr2::question(
+  "In your own words, what is an ROC curve?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+An ROC curve shows how a classifier trades off catching positives against raising false alarms. It plots the true positive rate against the false positive rate as the decision threshold moves from strict to lenient, and the closer it bows to the top left corner, the better the classifier.
+
+###
+
+The ROC curve is unaffected by class imbalance, as the TPR and FPR are fractions within the positives and negatives, respectively. Precision, the share of tumors called malignant that really are malignant, does depend on how common malignant tumors are.
+
+### Exercise 10
+
+Change the code to plot the ROC curves of both models on the test tumors, with the false positive rate on the horizontal axis. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the ROC curves of both models on the test tumors, with the false positive rate on the horizontal axis. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-10-answer
+#| echo: true
+#| fig-alt: "Line chart of true positive rate against false positive rate for two classifiers of breast tumors. The curve for the model with all 30 measurements climbs almost straight up the left edge to the top left corner, while the curve for the mean texture model bows only partway toward that corner."
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+full = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+texture = LogisticRegression().fit(X_train[["mean texture"]], y_train)
+probs = {
+    "all 30 measurements": full.predict_proba(X_test)[:, 1],
+    "mean texture only": texture.predict_proba(X_test[["mean texture"]])[:, 1],
+}
+fig, ax = plt.subplots(figsize=(6, 4.5))
+for name, prob in probs.items():
+    fpr, tpr, _ = roc_curve(y_test, prob)
+    ax.plot(fpr, tpr, label=name)
+ax.legend()
+plt.show()
+```
+
+###
+
+The full model's curve runs up the left edge almost to the top before it moves right, so it catches nearly every cancer with almost no false alarms. The texture model's curve bows only partway toward the corner, so catching more cancers costs it many more false alarms.
+
+### Exercise 11
+
+Finish the plot. Add a second panel with both models' precision-recall curves, put each model's area under the ROC curve and average precision in the legends, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a second panel with both models' precision-recall curves, put each model's area under the ROC curve and average precision in the legends, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: classification-decisions-roc-and-pr-curves-11-answer
+#| echo: true
+#| fig-alt: "Two panels comparing two breast tumor classifiers on 171 test tumors. The left panel shows ROC curves, with an area under the curve of 0.998 for the model with all 30 measurements and 0.818 for the mean texture model, and the right panel shows precision-recall curves, with average precision 0.996 and 0.669. In both panels the full model's curve hugs the best corner, as the subtitle says."
+cancer = load_breast_cancer(as_frame=True)
+malignant = 1 - cancer.target
+X_train, X_test, y_train, y_test = train_test_split(
+    cancer.data, malignant, test_size=0.3, random_state=42, stratify=malignant
+)
+full = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, y_train)
+texture = LogisticRegression().fit(X_train[["mean texture"]], y_train)
+probs = {
+    "All 30 measurements": full.predict_proba(X_test)[:, 1],
+    "Mean texture only": texture.predict_proba(X_test[["mean texture"]])[:, 1],
+}
+fig, (roc_ax, pr_ax) = plt.subplots(1, 2, figsize=(8.5, 4.5))
+for name, prob in probs.items():
+    fpr, tpr, _ = roc_curve(y_test, prob)
+    roc_ax.plot(fpr, tpr, label=f"{name} (AUC {roc_auc_score(y_test, prob):.3f})")
+    precision, recall, _ = precision_recall_curve(y_test, prob)
+    pr_ax.plot(recall, precision, label=f"{name} (AP {average_precision_score(y_test, prob):.3f})")
+roc_ax.plot([0, 1], [0, 1], color="gray", linestyle="--", linewidth=0.8)
+roc_ax.set_title("ROC curves", fontsize=10)
+roc_ax.set_xlabel("False positive rate")
+roc_ax.set_ylabel("True positive rate")
+pr_ax.set_title("Precision-recall curves", fontsize=10)
+pr_ax.set_xlabel("Recall (true positive rate)")
+pr_ax.set_ylabel("Precision")
+roc_ax.legend(frameon=False, loc="lower right", fontsize=8.5)
+pr_ax.legend(frameon=False, loc="lower center", fontsize=8.5)
+for ax in (roc_ax, pr_ax):
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+fig.suptitle("Two Classifiers of Malignant Breast Tumors on 171 Test Tumors", fontweight="bold")
+fig.text(0.5, 0.915, "All 30 measurements beat cell texture alone at every threshold, by both kinds of curve",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: Wisconsin Diagnostic Breast Cancer data, as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.92])
+plt.show()
+```
+
+###
+
+The texture model's precision stays below 0.8 once it has found a fifth of the cancers, while the full model keeps a precision near 1 until it has found almost every cancer. Hugging the top right is the best one can do.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot compares two classifiers of breast tumors on 171 test tumors, with ROC curves on the left and precision-recall curves on the right. The model with all 30 measurements hugs the best corner in both panels, with an AUC of 0.998, while the model that uses only cell texture falls well short, with an AUC of 0.818.
+
+###
+
+The F-score is also affected by class imbalance. The *F1 score* is the harmonic mean of precision and recall, so it is high only when both of them are high.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add breast cancer decision analysis
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: classification-decisions-roc-and-pr-curves-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add breast cancer decision analysis\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+decision-theory $ git log --oneline -3
+4e8a2c7 Add breast cancer decision analysis
+b19d6f3 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+The chapter draws its ROC and precision-recall curves for two hypothetical classifiers, A and B, from made-up scores. The full model and the texture model play those two parts here, on real tumors.
+
+## Choosing the right model
+
+This section asks whether a coin is fair, first by comparing a fair and a biased model with Bayes factors and then with frequentist p-values.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd`. For 5 tosses and every number of heads from 0 to 5, show the marginal likelihood of a fair coin, that of a biased coin with a uniform prior on its probability of heads, and their ratio. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: choosing-the-right-model-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd. For 5 tosses and every number of heads from 0 to 5, show the marginal likelihood of a fair coin, that of a biased coin with a uniform prior on its probability of heads, and their ratio. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-1-answer
+#| echo: true
+coin = pd.DataFrame({"heads": np.arange(6)})
+coin["fair"] = 0.5 ** 5
+coin["biased"] = np.exp(betaln(coin["heads"] + 1, 5 - coin["heads"] + 1))
+coin["bayes_factor"] = coin["biased"] / coin["fair"]
+coin.round(4)
+```
+
+###
+
+The ratio of two models' marginal likelihoods is the *Bayes factor*, and a value above 1 favors the biased coin. With 2 or 3 heads it is 0.5333, so the data favor the fair coin, while with 0 or 5 heads it is 5.3333, favoring the biased one.
+
+### Exercise 2
+
+Change the code to add each model's posterior probability, starting from even odds between the fair and the biased coin. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: choosing-the-right-model-2
+#| echo: false
+learnr2::question(
+  "Change the code to add each model's posterior probability, starting from even odds between the fair and the biased coin. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-2-answer
+#| echo: true
+coin = pd.DataFrame({"heads": np.arange(6)})
+coin["fair"] = 0.5 ** 5
+coin["biased"] = np.exp(betaln(coin["heads"] + 1, 5 - coin["heads"] + 1))
+coin["bayes_factor"] = coin["biased"] / coin["fair"]
+coin["p_fair"] = 1 / (1 + coin["bayes_factor"])
+coin["p_biased"] = 1 - coin["p_fair"]
+coin.round(4)
+```
+
+###
+
+With 2 or 3 heads the fair coin has a posterior probability of 0.6522, even though the biased model could also have a probability of heads near 0.5. The biased model spreads its prior over every probability of heads, so it predicts any one dataset less sharply, an effect the chapter calls the *Bayesian Occam's razor*.
+
+### Exercise 3
+
+Change the code to add the BIC approximation to the log Bayes factor: each model's log likelihood at its maximum likelihood estimate, minus half its number of free parameters times the log of the number of tosses, biased minus fair. Show it beside the exact log Bayes factor. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: choosing-the-right-model-3
+#| echo: false
+learnr2::question(
+  "Change the code to add the BIC approximation to the log Bayes factor: each model's log likelihood at its maximum likelihood estimate, minus half its number of free parameters times the log of the number of tosses, biased minus fair. Show it beside the exact log Bayes factor. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-3-answer
+#| echo: true
+coin = pd.DataFrame({"heads": np.arange(6)})
+coin["log_bf_exact"] = betaln(coin["heads"] + 1, 5 - coin["heads"] + 1) - 5 * np.log(0.5)
+coin["log_bf_bic"] = (
+    stats.binom.logpmf(coin["heads"], 5, coin["heads"] / 5) - 0.5 * np.log(5)
+    - stats.binom.logpmf(coin["heads"], 5, 0.5)
+)
+coin.round(3)
+```
+
+###
+
+The *Bayesian information criterion*, or BIC, approximates a model's log marginal likelihood by its best log likelihood minus a penalty for each free parameter. With only 5 tosses the approximation is rough, but it keeps the shape of the exact answer, lowest at 2 or 3 heads and highest at 0 or 5.
+
+### Exercise 4
+
+Change the code to 100 tosses, with 50, 55, 60, 61, 62, 65, and 70 heads. Show the Bayes factor and the posterior probability of the fair coin for each. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: choosing-the-right-model-4
+#| echo: false
+learnr2::question(
+  "Change the code to 100 tosses, with 50, 55, 60, 61, 62, 65, and 70 heads. Show the Bayes factor and the posterior probability of the fair coin for each. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-4-answer
+#| echo: true
+coin = pd.DataFrame({"heads": [50, 55, 60, 61, 62, 65, 70]})
+coin["bayes_factor"] = np.exp(betaln(coin["heads"] + 1, 100 - coin["heads"] + 1) - 100 * np.log(0.5))
+coin["p_fair"] = 1 / (1 + coin["bayes_factor"])
+coin.round(3)
+```
+
+###
+
+With 50 heads the fair coin's probability is 0.889, and it stays above one half up to 60 heads. Only at 65 heads, with a Bayes factor of 11.461, do the data clearly favor the biased coin.
+
+### Exercise 5
+
+Change the code to add, for each number of heads, the ratio of the biased coin's likelihood at its maximum likelihood estimate to the fair coin's likelihood. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: choosing-the-right-model-5
+#| echo: false
+learnr2::question(
+  "Change the code to add, for each number of heads, the ratio of the biased coin's likelihood at its maximum likelihood estimate to the fair coin's likelihood. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-5-answer
+#| echo: true
+coin = pd.DataFrame({"heads": [50, 55, 60, 61, 62, 65, 70]})
+coin["bayes_factor"] = np.exp(betaln(coin["heads"] + 1, 100 - coin["heads"] + 1) - 100 * np.log(0.5))
+coin["p_fair"] = 1 / (1 + coin["bayes_factor"])
+coin["max_likelihood_ratio"] = np.exp(
+    stats.binom.logpmf(coin["heads"], 100, coin["heads"] / 100) - stats.binom.logpmf(coin["heads"], 100, 0.5)
+)
+coin.round(3)
+```
+
+###
+
+The maximum likelihood ratio is never below 1, because the biased model can always set its probability of heads to the observed share, and at 55 heads it already favors the biased coin. The Bayes factor averages over the biased model's prior instead of picking its best value, so it can favor the simpler model.
+
+### Exercise 6
+
+Change the code to add each count's two-sided p-value for the hypothesis that the coin is fair, from the exact binomial test. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: choosing-the-right-model-6
+#| echo: false
+learnr2::question(
+  "Change the code to add each count's two-sided p-value for the hypothesis that the coin is fair, from the exact binomial test. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-6-answer
+#| echo: true
+coin = pd.DataFrame({"heads": [50, 55, 60, 61, 62, 65, 70]})
+coin["bayes_factor"] = np.exp(betaln(coin["heads"] + 1, 100 - coin["heads"] + 1) - 100 * np.log(0.5))
+coin["p_fair"] = 1 / (1 + coin["bayes_factor"])
+coin["p_value"] = [stats.binomtest(heads, 100, 0.5).pvalue for heads in coin["heads"]]
+coin.round(4)
+```
+
+###
+
+A *p-value* is the probability, if the coin were fair, of a result at least as extreme as the one observed. At 61 heads it is 0.0352, below the usual cutoff of 0.05, yet the fair coin still has a posterior probability of 0.4180.
+
+### Exercise 7
+
+Change the code to check the p-value for 61 heads by simulation: with seed 0, toss a fair coin 100 times in each of 10,000 trials, and show the share of trials at least 11 heads away from 50. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: choosing-the-right-model-7
+#| echo: false
+learnr2::question(
+  "Change the code to check the p-value for 61 heads by simulation: with seed 0, toss a fair coin 100 times in each of 10,000 trials, and show the share of trials at least 11 heads away from 50. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-7-answer
+#| echo: true
+rng = np.random.default_rng(0)
+heads = rng.binomial(100, 0.5, size=10_000)
+print("Simulated p-value:", np.mean(np.abs(heads - 50) >= 11))
+```
+
+###
+
+In the 10,000 simulated sets of fair tosses, a share of 0.0373 landed at least 11 heads from 50, close to the exact 0.0352. Simulating data from the null hypothesis gives a p-value for any test statistic, even one with no formula for its sampling distribution.
+
+### Exercise 8
+
+Change the code to compute, for every number of heads from 40 to 80 in 100 tosses, the posterior probability of the fair coin and the p-value. Plot both against the number of heads. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: choosing-the-right-model-8
+#| echo: false
+learnr2::question(
+  "Change the code to compute, for every number of heads from 40 to 80 in 100 tosses, the posterior probability of the fair coin and the p-value. Plot both against the number of heads. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-8-answer
+#| echo: true
+#| fig-alt: "Line chart of two probabilities against the number of heads in 100 tosses, from 40 to 80. Both the posterior probability of a fair coin and the p-value peak at 50 heads and fall toward 0 on either side, but the p-value is higher right at 50 heads and falls much faster, so from about 58 heads on it lies far below the posterior probability."
+coin = pd.DataFrame({"heads": np.arange(40, 81)})
+coin["bayes_factor"] = np.exp(betaln(coin["heads"] + 1, 100 - coin["heads"] + 1) - 100 * np.log(0.5))
+coin["p_fair"] = 1 / (1 + coin["bayes_factor"])
+coin["p_value"] = [stats.binomtest(heads, 100, 0.5).pvalue for heads in coin["heads"]]
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.plot(coin["heads"], coin["p_fair"], label="posterior probability of fair coin")
+ax.plot(coin["heads"], coin["p_value"], label="p-value")
+ax.legend()
+plt.show()
+```
+
+###
+
+Right at 50 heads the p-value is the higher of the two, but it falls much faster, and at 60 heads it is 0.0569 against a posterior probability of 0.5227 for the fair coin. The two numbers answer different questions, so there is no reason for them to agree.
+
+### Exercise 9
+
+Finish the plot. Mark the 0.05 cutoff and the count of 61 heads with dashed lines, and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: choosing-the-right-model-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the 0.05 cutoff and the count of 61 heads with dashed lines, and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: choosing-the-right-model-9-answer
+#| echo: true
+#| fig-alt: "Finished line chart of the posterior probability of a fair coin and the two-sided p-value against the number of heads in 100 tosses, from 40 to 80, with a dashed horizontal line at 0.05 and a dashed vertical line at 61 heads. At 61 heads the p-value is below 0.05 while the posterior probability of a fair coin is still about 0.42, as the subtitle says."
+coin = pd.DataFrame({"heads": np.arange(40, 81)})
+coin["bayes_factor"] = np.exp(betaln(coin["heads"] + 1, 100 - coin["heads"] + 1) - 100 * np.log(0.5))
+coin["p_fair"] = 1 / (1 + coin["bayes_factor"])
+coin["p_value"] = [stats.binomtest(heads, 100, 0.5).pvalue for heads in coin["heads"]]
+at_61 = coin.set_index("heads").loc[61]
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.plot(coin["heads"], coin["p_fair"], label="Posterior probability of a fair coin (even prior odds)")
+ax.plot(coin["heads"], coin["p_value"], label="Two-sided p-value, exact binomial test")
+ax.axhline(0.05, color="gray", linestyle="--", linewidth=0.8)
+ax.axvline(61, color="gray", linestyle="--", linewidth=0.8)
+fig.suptitle("Two Answers to Whether a Coin Is Fair, by Heads in 100 Tosses", fontweight="bold")
+ax.set_title(f"At 61 heads the p-value is {at_61['p_value']:.3f}, yet the fair coin keeps a "
+             f"{at_61['p_fair']:.0%} posterior probability", fontsize=10, color="#444444")
+ax.set_xlabel("Number of heads in 100 tosses")
+ax.set_ylabel("Probability")
+ax.legend(frameon=False, loc="upper right", fontsize=9)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: the chapter's fair-or-biased coin models, uniform prior on the biased coin",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+At 61 and 62 heads a test at the 0.05 level rejects the fair coin, yet the posterior still gives it a probability of 0.418 and 0.311. The chapter cites work showing that a p-value of 0.05 can go with a posterior probability of the null hypothesis of 30% or more.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: choosing-the-right-model-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows two measures of whether a coin is fair, the posterior probability of a fair coin and the p-value, for 40 to 80 heads in 100 tosses. Both peak at 50 heads, but the p-value falls much faster, so at 61 heads it is below 0.05 while the fair coin still has a posterior probability of about 0.42.
+
+###
+
+Thus we should distrust claims of statistical significance if they violate our prior knowledge. A p-value says how surprising the data would be if the coin were fair, not how probable it is that the coin is fair.
+
+## Summary
+
+This tutorial covered [Chapter 5: Decision Theory](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=197) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **scikit-learn** to turn a breast cancer classifier's probabilities into decisions and to draw its ROC and precision-recall curves, **SciPy** to test whether a coin is fair with Bayes factors and p-values, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [ROC and precision-recall metrics](https://scikit-learn.org/stable/modules/model_evaluation.html#roc-metrics) and the American Statistical Association's [statement on p-values](https://doi.org/10.1080/00031305.2016.1154108).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `decision-theory` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your decision-theory repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/decision-theory/blob/main/work.qmd
+```
+
+###
+
+The decision that minimizes expected loss is called the *Bayes decision rule*, and with a loss of 1 for every mistake it is simply to pick the most probable class. Every threshold in the first section came from changing that loss.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/decision-theory/work.html
+```
+
+###
+
+For squared error the best estimate is the posterior mean, and for absolute error it is the posterior median. The *Huber loss* behaves like squared error for small errors and like absolute error for large ones, which makes it robust to outliers.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "decision-theory")
+```

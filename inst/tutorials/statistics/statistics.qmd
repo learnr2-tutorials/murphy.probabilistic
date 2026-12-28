@@ -1,0 +1,1168 @@
+---
+title: "Statistics"
+subtitle: "Taming an overfit polynomial with ridge regression and cross-validation, and measuring uncertainty about a coin with Bayes' rule and the bootstrap."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 4
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.model_selection import KFold, cross_val_predict
+from sklearn.preprocessing import MinMaxScaler, PolynomialFeatures
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 4: Statistics](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=137) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[scikit-learn](https://scikit-learn.org/stable/)** to tame an overfit polynomial with ridge regression and cross-validation, **[SciPy](https://docs.scipy.org/doc/scipy/)** and **[NumPy](https://numpy.org/doc/stable/)** to measure uncertainty about a coin with Bayes' rule and the bootstrap, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `statistics`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Statistics"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named statistics. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Statistics\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+In statistics, the process of quantifying uncertainty about an unknown quantity estimated from a finite sample of data is called inference. The chapter gives two answers to it, a Bayesian one and a frequentist one, and this tutorial tries both on the same coin.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface, and **SciPy**'s statistics module, along with the **scikit-learn** tools for linear and ridge regression, cross-validation, polynomial features, and rescaling. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface, and SciPy's statistics module, along with the scikit-learn tools for linear and ridge regression, cross-validation, polynomial features, and rescaling. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy import stats
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.model_selection import KFold, cross_val_predict
+from sklearn.preprocessing import MinMaxScaler, PolynomialFeatures
+```
+
+###
+
+**SciPy**'s `stats` module has the beta and binomial distributions that a coin's posterior needs. When no prior makes the posterior easy to write down, Python users turn to **[PyMC](https://www.pymc.io/)** or **[NumPyro](https://num.pyro.ai/)**, which approximate it by drawing samples.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `statistics` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the statistics repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+statistics $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+*Maximum likelihood estimation*, or MLE, picks the parameters that make the observed data most probable. It is the most common way to fit a model, and every fit in the first section of this tutorial starts from it.
+
+## Maximum likelihood and regularization
+
+This section fits polynomials to the chapter's 21 training points by maximum likelihood, and then reins in the overfit one with a penalty chosen by cross-validation.
+
+### Exercise 1
+
+Download `poly_regression.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/statistics/data/poly_regression.csv` and save it as `data/poly_regression.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-1
+#| echo: false
+learnr2::question(
+  "Download poly_regression.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/statistics/data/poly_regression.csv and save it as data/poly_regression.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+statistics $ ls data
+poly_regression.csv
+```
+
+###
+
+This is the same `poly_regression.csv` as in the Introduction tutorial, made with the book's own code. Every point lies on a parabola plus Gaussian noise with a variance of 4, which no model can predict away.
+
+### Exercise 2
+
+Add a chunk that reads `data/poly_regression.csv`, counts the rows in each set, and prints the first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/poly_regression.csv, counts the rows in each set, and prints the first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-2-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+print(reg["set"].value_counts())
+reg.head()
+```
+
+###
+
+MLE usually assumes the examples are *iid*, independent and identically distributed, so the likelihood of the data is a product of one term per example. Here the noise in each of the 21 training points is an independent draw from the same Gaussian.
+
+### Exercise 3
+
+Change the code to rescale `x` to run from -1 to 1 over the training points, and fit a degree 2 polynomial to the training points by least squares. Show its residual sum of squares, mean squared error, and root mean squared error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-3
+#| echo: false
+learnr2::question(
+  "Change the code to rescale x to run from -1 to 1 over the training points, and fit a degree 2 polynomial to the training points by least squares. Show its residual sum of squares, mean squared error, and root mean squared error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-3-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+X_train = PolynomialFeatures(2, include_bias=False).fit_transform(scaler.transform(train[["x"]]))
+residuals = train["y"] - LinearRegression().fit(X_train, train["y"]).predict(X_train)
+pd.DataFrame({
+    "rss": [(residuals ** 2).sum()],
+    "mse": [(residuals ** 2).mean()],
+    "rmse": [np.sqrt((residuals ** 2).mean())],
+}).round(3)
+```
+
+###
+
+Least squares picks the weights that make the *residual sum of squares*, here 65.941, as small as possible. This is called the ordinary least squares or OLS estimate, and is equivalent to the MLE.
+
+### Exercise 4
+
+Change the code to show the variance of the residuals twice, once with **NumPy**'s default and once with **pandas**' default. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the variance of the residuals twice, once with NumPy's default and once with pandas' default. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-4-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+X_train = PolynomialFeatures(2, include_bias=False).fit_transform(scaler.transform(train[["x"]]))
+residuals = train["y"] - LinearRegression().fit(X_train, train["y"]).predict(X_train)
+pd.DataFrame({"numpy": [np.var(residuals)], "pandas": [residuals.var()]}).round(3)
+```
+
+###
+
+**NumPy** divides by the number of points, 21, which gives the MLE of the variance, 3.14, while **pandas** divides by 20, which gives 3.297. Both sit below the true noise variance of 4, as estimates from 21 points often do.
+
+### Exercise 5
+
+Change the code to fit a degree 14 polynomial to the rescaled training points by least squares. Show its training and test mean squared error and its largest weight in absolute value. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-5
+#| echo: false
+learnr2::question(
+  "Change the code to fit a degree 14 polynomial to the rescaled training points by least squares. Show its training and test mean squared error and its largest weight in absolute value. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-5-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+poly = PolynomialFeatures(14, include_bias=False)
+X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+X_test = poly.transform(scaler.transform(test[["x"]]))
+model = LinearRegression().fit(X_train, train["y"])
+pd.DataFrame({
+    "train_mse": [np.mean((model.predict(X_train) - train["y"]) ** 2)],
+    "test_mse": [np.mean((model.predict(X_test) - test["y"]) ** 2)],
+    "largest_weight": [np.abs(model.coef_).max()],
+}).round(2)
+```
+
+###
+
+MLE for the parameters will enable the model to fit the data very well, by carefully adjusting the weights, but the resulting function is very “wiggly”, thus resulting in overfitting. The degree 14 fit has a training error of 0.69 but a test error of 11.7, and one of its weights is 23,981.05.
+
+### Exercise 6
+
+Change the code to refit the degree 14 polynomial with a penalty on the sum of its squared weights, at strengths of 0.0001, 0.001, and so on up to 100. Show each fit's training and test error and the size of its weight vector. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-6
+#| echo: false
+learnr2::question(
+  "Change the code to refit the degree 14 polynomial with a penalty on the sum of its squared weights, at strengths of 0.0001, 0.001, and so on up to 100. Show each fit's training and test error and the size of its weight vector. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-6-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+poly = PolynomialFeatures(14, include_bias=False)
+X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+X_test = poly.transform(scaler.transform(test[["x"]]))
+rows = []
+for alpha in 10.0 ** np.arange(-4, 3):
+    model = Ridge(alpha=alpha).fit(X_train, train["y"])
+    rows.append({
+        "alpha": alpha,
+        "train_mse": np.mean((model.predict(X_train) - train["y"]) ** 2),
+        "test_mse": np.mean((model.predict(X_test) - test["y"]) ** 2),
+        "weight_size": np.sqrt(np.sum(model.coef_ ** 2)),
+    })
+pd.DataFrame(rows).round({"train_mse": 2, "test_mse": 2, "weight_size": 2})
+```
+
+###
+
+In the case of linear regression, this kind of penalization scheme is called ridge regression. As the penalty grows from 0.0001 to 100, the size of the weights falls from 87.97 to 0.61, and test error is lowest, 5.99, at a penalty of 0.1.
+
+### Exercise 7
+
+Change the code to estimate each penalty's error by 5-fold cross-validation on the training points alone, with the folds shuffled with seed 0. Show the cross-validated error and its standard error for each penalty. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-7
+#| echo: false
+learnr2::question(
+  "Change the code to estimate each penalty's error by 5-fold cross-validation on the training points alone, with the folds shuffled with seed 0. Show the cross-validated error and its standard error for each penalty. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-7-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+X_train = PolynomialFeatures(14, include_bias=False).fit_transform(scaler.transform(train[["x"]]))
+folds = KFold(n_splits=5, shuffle=True, random_state=0)
+rows = []
+for alpha in 10.0 ** np.arange(-4, 3):
+    losses = (cross_val_predict(Ridge(alpha=alpha), X_train, train["y"], cv=folds) - train["y"]) ** 2
+    rows.append({"alpha": alpha, "cv_mse": losses.mean(), "cv_se": losses.std(ddof=0) / np.sqrt(len(losses))})
+pd.DataFrame(rows).round({"cv_mse": 2, "cv_se": 2})
+```
+
+###
+
+*Cross-validation* fits the model on all folds but one and scores it on the fold left out, in turn, so every training point is predicted by a model that never saw it. The cross-validated error is lowest, 3.48, at a penalty of 0.1, but with only 21 points its standard errors run from 1 to 4.88.
+
+### Exercise 8
+
+Change the code to apply the one standard error rule: choose the largest penalty whose cross-validated error is within one standard error of the lowest. Refit that penalty on all training points and show its test error. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-8
+#| echo: false
+learnr2::question(
+  "Change the code to apply the one standard error rule: choose the largest penalty whose cross-validated error is within one standard error of the lowest. Refit that penalty on all training points and show its test error. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-8-answer
+#| echo: true
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+poly = PolynomialFeatures(14, include_bias=False)
+X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+X_test = poly.transform(scaler.transform(test[["x"]]))
+folds = KFold(n_splits=5, shuffle=True, random_state=0)
+rows = []
+for alpha in 10.0 ** np.arange(-4, 3):
+    losses = (cross_val_predict(Ridge(alpha=alpha), X_train, train["y"], cv=folds) - train["y"]) ** 2
+    rows.append({"alpha": alpha, "cv_mse": losses.mean(), "cv_se": losses.std(ddof=0) / np.sqrt(len(losses))})
+cv = pd.DataFrame(rows)
+best = cv.loc[cv["cv_mse"].idxmin()]
+chosen = cv.loc[cv["cv_mse"] <= best["cv_mse"] + best["cv_se"], "alpha"].max()
+model = Ridge(alpha=chosen).fit(X_train, train["y"])
+print("Chosen penalty:", chosen)
+print("Test MSE:", round(np.mean((model.predict(X_test) - test["y"]) ** 2), 2))
+```
+
+###
+
+Penalties of 0.001 and 0.1 are both within one standard error of the best, and the rule takes the larger, the simpler of the two models. Refit on all 21 points, its test error is 5.99, about half the 11.7 of the unpenalized fit.
+
+### Exercise 9
+
+Change the code to plot the training points with the fitted curves for penalties of 0.0001, 0.1, and 100, drawn across the test inputs. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training points with the fitted curves for penalties of 0.0001, 0.1, and 100, drawn across the test inputs. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-9-answer
+#| echo: true
+#| fig-alt: "Scatter plot of 21 training points with three fitted degree 14 curves. The curve with a penalty of 0.0001 dips and rises between the first few points at the left, the curve with a penalty of 0.1 follows the bowl shape of the points smoothly, and the curve with a penalty of 100 is nearly flat until it turns up at the right end."
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+poly = PolynomialFeatures(14, include_bias=False)
+X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+X_test = poly.transform(scaler.transform(test[["x"]]))
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.scatter(train["x"], train["y"], color="black", label="training points")
+for alpha in [0.0001, 0.1, 100]:
+    model = Ridge(alpha=alpha).fit(X_train, train["y"])
+    ax.plot(test["x"], model.predict(X_test), label=f"penalty {alpha:g}")
+ax.legend()
+plt.show()
+```
+
+###
+
+The weakest penalty still lets the curve wiggle between the points, the middle one gives a smooth bowl like the parabola that made the data, and the strongest flattens the curve toward the average. Too little penalty overfits, and too much underfits.
+
+### Exercise 10
+
+Change the code to plot the training error, the test error, and the cross-validated error against the penalty, with a log scale for the penalty. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-10
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training error, the test error, and the cross-validated error against the penalty, with a log scale for the penalty. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-10-answer
+#| echo: true
+#| fig-alt: "Line chart of training, test, and cross-validated mean squared error against the ridge penalty from 0.0001 to 100 on a log scale. Training error rises steadily with the penalty, while test and cross-validated error both dip at a penalty of 0.1 and climb steeply after 1."
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+poly = PolynomialFeatures(14, include_bias=False)
+X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+X_test = poly.transform(scaler.transform(test[["x"]]))
+folds = KFold(n_splits=5, shuffle=True, random_state=0)
+rows = []
+for alpha in 10.0 ** np.arange(-4, 3):
+    model = Ridge(alpha=alpha).fit(X_train, train["y"])
+    losses = (cross_val_predict(Ridge(alpha=alpha), X_train, train["y"], cv=folds) - train["y"]) ** 2
+    rows.append({
+        "alpha": alpha,
+        "train_mse": np.mean((model.predict(X_train) - train["y"]) ** 2),
+        "test_mse": np.mean((model.predict(X_test) - test["y"]) ** 2),
+        "cv_mse": losses.mean(),
+    })
+errors = pd.DataFrame(rows)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for column in ["train_mse", "test_mse", "cv_mse"]:
+    ax.plot(errors["alpha"], errors[column], marker="o", label=column)
+ax.set_xscale("log")
+ax.legend()
+plt.show()
+```
+
+###
+
+Training error only rises as the penalty grows, because a penalty can never help a model fit the points it was trained on. Test error and cross-validated error both dip at 0.1, so cross-validation found the right penalty without ever touching the test points.
+
+### Exercise 11
+
+Finish the plot. Mark the chosen penalty with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Mark the chosen penalty with a dashed line, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: maximum-likelihood-and-regularization-11-answer
+#| echo: true
+#| fig-alt: "Finished line chart of training, test, and 5-fold cross-validated mean squared error against the ridge penalty on a log scale, with a dashed vertical line at the chosen penalty of 0.1. Training error rises with the penalty, while test and cross-validated error are lowest at the dashed line, as the subtitle says."
+reg = pd.read_csv("data/poly_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scaler = MinMaxScaler(feature_range=(-1, 1)).fit(train[["x"]])
+poly = PolynomialFeatures(14, include_bias=False)
+X_train = poly.fit_transform(scaler.transform(train[["x"]]))
+X_test = poly.transform(scaler.transform(test[["x"]]))
+folds = KFold(n_splits=5, shuffle=True, random_state=0)
+rows = []
+for alpha in 10.0 ** np.arange(-4, 3):
+    model = Ridge(alpha=alpha).fit(X_train, train["y"])
+    losses = (cross_val_predict(Ridge(alpha=alpha), X_train, train["y"], cv=folds) - train["y"]) ** 2
+    rows.append({
+        "alpha": alpha,
+        "train_mse": np.mean((model.predict(X_train) - train["y"]) ** 2),
+        "test_mse": np.mean((model.predict(X_test) - test["y"]) ** 2),
+        "cv_mse": losses.mean(),
+    })
+errors = pd.DataFrame(rows)
+labels = {"train_mse": "Training points (21)", "test_mse": "Test points (200)",
+          "cv_mse": "5-fold cross-validation"}
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for column, label in labels.items():
+    ax.plot(errors["alpha"], errors[column], marker="o", label=label)
+ax.axvline(0.1, color="gray", linestyle="--", label="Chosen penalty (0.1)")
+ax.set_xscale("log")
+fig.suptitle("Mean Squared Error by Ridge Penalty, Degree 14 Polynomial", fontweight="bold")
+ax.set_title("Cross-validation on the training points picks the penalty with the lowest test error",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Ridge penalty (log scale)")
+ax.set_ylabel("Mean squared error")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: the book's polynomial regression data (pyprobml, seed 0)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Penalizing the sum of squared weights is called *ℓ2 regularization* or *weight decay*, and in Bayesian terms it is a zero-mean Gaussian prior on the weights. The penalty trades a little extra training error for a much smaller test error.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the training, test, and cross-validated error of a degree 14 polynomial as the ridge penalty grows from 0.0001 to 100. Training error rises steadily, while test and cross-validated error are both lowest at the dashed line, a penalty of 0.1.
+
+###
+
+As the amount of data increases, the chance of overfitting (for a model of fixed complexity) decreases (assuming the data contains suitably informative examples, and is not too redundant). A plot of error against the size of the training set is called a *learning curve*.
+
+### Exercise 13
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add ridge regression analysis
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: maximum-likelihood-and-regularization-13
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add ridge regression analysis\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+statistics $ git log --oneline -3
+7b3e1d9 Add ridge regression analysis
+c40a2f6 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+A very simple form of regularization, which is often very effective in practice (especially for complex models), is known as early stopping. It halts an iterative fit as soon as the error on a validation set starts to rise.
+
+## Bayesian and frequentist uncertainty
+
+This section measures how uncertain we should be about a coin's probability of heads, first with Bayes' rule and then with the bootstrap.
+
+### Exercise 1
+
+Start a new chunk at the bottom of `work.qmd`. For two sets of coin tosses, 3 heads and no tails, and 4 heads and 1 tail, show the maximum likelihood estimate of the probability of heads, and the estimate after adding one extra head and one extra tail. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk at the bottom of work.qmd. For two sets of coin tosses, 3 heads and no tails, and 4 heads and 1 tail, show the maximum likelihood estimate of the probability of heads, and the estimate after adding one extra head and one extra tail. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-1-answer
+#| echo: true
+coins = pd.DataFrame({"heads": [3, 4], "tails": [0, 1]})
+coins.assign(
+    mle=coins["heads"] / (coins["heads"] + coins["tails"]),
+    add_one=(coins["heads"] + 1) / (coins["heads"] + coins["tails"] + 2),
+).round(3)
+```
+
+###
+
+With 3 heads and no tails the MLE is 1, which says the coin can never land tails, while adding one extra head and one extra tail gives 0.8. This is called add-one smoothing, and is a simple but widely used technique to avoid the zero count problem.
+
+### Exercise 2
+
+Change the code to keep only the 4 heads and 1 tail. For a uniform Beta(1, 1) prior and a Beta(2, 2) prior, show the parameters of the beta posterior and its mean, mode, and standard deviation. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-2
+#| echo: false
+learnr2::question(
+  "Change the code to keep only the 4 heads and 1 tail. For a uniform Beta(1, 1) prior and a Beta(2, 2) prior, show the parameters of the beta posterior and its mean, mode, and standard deviation. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-2-answer
+#| echo: true
+heads, tails = 4, 1
+posterior = pd.DataFrame({"prior": ["Beta(1, 1)", "Beta(2, 2)"], "a": [1 + heads, 2 + heads], "b": [1 + tails, 2 + tails]})
+posterior.assign(
+    mean=stats.beta(posterior["a"], posterior["b"]).mean(),
+    mode=(posterior["a"] - 1) / (posterior["a"] + posterior["b"] - 2),
+    sd=stats.beta(posterior["a"], posterior["b"]).std(),
+).round(3)
+```
+
+###
+
+We see that we can compute the posterior by simply adding the observed counts (from the likelihood) to the pseudo counts (from the prior). The uniform prior gives a Beta(5, 2) posterior whose mode, 0.8, is the MLE, while the Beta(2, 2) prior pulls the mode down to 0.714.
+
+### Exercise 3
+
+Change the code to add the 95% central credible interval of each posterior. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-3
+#| echo: false
+learnr2::question(
+  "Change the code to add the 95% central credible interval of each posterior. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-3-answer
+#| echo: true
+heads, tails = 4, 1
+posterior = pd.DataFrame({"prior": ["Beta(1, 1)", "Beta(2, 2)"], "a": [1 + heads, 2 + heads], "b": [1 + tails, 2 + tails]})
+dist = stats.beta(posterior["a"], posterior["b"])
+posterior.assign(
+    mean=dist.mean(),
+    mode=(posterior["a"] - 1) / (posterior["a"] + posterior["b"] - 2),
+    sd=dist.std(),
+    lower=dist.ppf(0.025),
+    upper=dist.ppf(0.975),
+).round(3)
+```
+
+###
+
+A 95% *credible interval* holds 95% of the posterior probability, so after just 5 tosses the probability of heads could be anywhere from 0.359 to 0.957 under the uniform prior. Here the prior matters less than the data, since both intervals are wide.
+
+### Exercise 4
+
+Change the code to compare two predictions for the number of heads in 10 more tosses, both after 4 heads and 1 tail: the Bayesian prediction under the uniform prior, and a binomial that plugs in the MLE of 0.8. Show each probability, and each one's chance of 3 heads or fewer. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-4
+#| echo: false
+learnr2::question(
+  "Change the code to compare two predictions for the number of heads in 10 more tosses, both after 4 heads and 1 tail: the Bayesian prediction under the uniform prior, and a binomial that plugs in the MLE of 0.8. Show each probability, and each one's chance of 3 heads or fewer. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-4-answer
+#| echo: true
+heads, tails = 4, 1
+future = pd.DataFrame({"heads_in_10": np.arange(11)})
+future["bayes"] = stats.betabinom(10, 1 + heads, 1 + tails).pmf(future["heads_in_10"])
+future["plug_in"] = stats.binom(10, heads / (heads + tails)).pmf(future["heads_in_10"])
+print(future.loc[future["heads_in_10"] <= 3, ["bayes", "plug_in"]].sum().round(3))
+future.round(3)
+```
+
+###
+
+The Bayesian *posterior predictive* gives 3 heads or fewer a chance of 0.059, while the plug-in prediction gives it only 0.001, because it treats 0.8 as certain. Averaging the prediction over every value the posterior allows spreads it more widely, which guards against overfitting a handful of tosses.
+
+### Exercise 5
+
+Change the code to make two sets of tosses, 7 heads in 10 and 70 heads in 100. With seed 0, draw 10,000 bootstrap resamples of each set. Show the mean, standard deviation, and middle 95% of the resampled estimates of the probability of heads. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-5
+#| echo: false
+learnr2::question(
+  "Change the code to make two sets of tosses, 7 heads in 10 and 70 heads in 100. With seed 0, draw 10,000 bootstrap resamples of each set. Show the mean, standard deviation, and middle 95% of the resampled estimates of the probability of heads. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-5-answer
+#| echo: true
+rng = np.random.default_rng(0)
+rows = []
+for n, heads in [(10, 7), (100, 70)]:
+    tosses = np.repeat([1, 0], [heads, n - heads])
+    boot = rng.choice(tosses, size=(10_000, n)).mean(axis=1)
+    rows.append({"tosses": n, "mean": boot.mean(), "sd": boot.std(),
+                 "lower": np.percentile(boot, 2.5), "upper": np.percentile(boot, 97.5)})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+The *bootstrap* refits the estimate to many resamples of the data, each drawn with replacement and of the same size, to approximate how the estimate would vary over new datasets. Its standard deviation, the *standard error*, is 0.144 for 10 tosses and 0.046 for 100, so ten times the data makes the estimate about three times as precise.
+
+### Exercise 6
+
+In your own words, what is the bootstrap?
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is the bootstrap?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The bootstrap measures how much an estimate would change with new data by resampling the data we have. It draws many resamples, with replacement and of the original size, refits the estimate to each, and uses the spread of those estimates as the uncertainty.
+
+###
+
+In cases where the estimator is a complex function of the data (e.g., not just an MLE), or when the sample size is small, we can approximate its sampling distribution using a Monte Carlo technique known as the bootstrap. The spread of the bootstrap estimates approximates the estimator's *sampling distribution*, how it would vary across repeated datasets.
+
+### Exercise 7
+
+Change the code to add, for each set, the 95% confidence interval from the normal approximation: the MLE plus or minus 1.96 standard errors, with the standard error worked out from the MLE. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-7
+#| echo: false
+learnr2::question(
+  "Change the code to add, for each set, the 95% confidence interval from the normal approximation: the MLE plus or minus 1.96 standard errors, with the standard error worked out from the MLE. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-7-answer
+#| echo: true
+rng = np.random.default_rng(0)
+rows = []
+for n, heads in [(10, 7), (100, 70)]:
+    tosses = np.repeat([1, 0], [heads, n - heads])
+    boot = rng.choice(tosses, size=(10_000, n)).mean(axis=1)
+    mle = heads / n
+    se = np.sqrt(mle * (1 - mle) / n)
+    rows.append({"tosses": n, "boot_sd": boot.std(),
+                 "boot_lower": np.percentile(boot, 2.5), "boot_upper": np.percentile(boot, 97.5),
+                 "se": se, "ci_lower": mle - 1.96 * se, "ci_upper": mle + 1.96 * se})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+The formula's standard errors, 0.145 and 0.046, match the bootstrap's, and with 100 tosses the two intervals nearly agree. A 95% *confidence interval* comes from a procedure that would cover the true value in 95% of repeated datasets, which is not the same as a 95% chance that the true value lies inside this one.
+
+### Exercise 8
+
+Change the code to draw, with seed 0, 10,000 samples from each set's posterior under a uniform prior, and add the posterior's standard deviation and 95% credible interval to the table. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-8
+#| echo: false
+learnr2::question(
+  "Change the code to draw, with seed 0, 10,000 samples from each set's posterior under a uniform prior, and add the posterior's standard deviation and 95% credible interval to the table. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-8-answer
+#| echo: true
+rng = np.random.default_rng(0)
+rows = []
+for n, heads in [(10, 7), (100, 70)]:
+    tosses = np.repeat([1, 0], [heads, n - heads])
+    boot = rng.choice(tosses, size=(10_000, n)).mean(axis=1)
+    post = stats.beta(1 + heads, 1 + n - heads).rvs(10_000, random_state=0)
+    rows.append({"tosses": n, "boot_sd": boot.std(),
+                 "boot_lower": np.percentile(boot, 2.5), "boot_upper": np.percentile(boot, 97.5),
+                 "post_sd": post.std(),
+                 "post_lower": np.percentile(post, 2.5), "post_upper": np.percentile(post, 97.5)})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+The bootstrap and the posterior give standard deviations of 0.144 and 0.130 for 10 tosses, and 0.046 and 0.045 for 100. But in the common case that the estimator is MLE and the prior is not very strong, they can be quite similar.
+
+### Exercise 9
+
+Change the code to plot histograms of the 10,000 bootstrap estimates, one panel for 10 tosses and one for 100. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot histograms of the 10,000 bootstrap estimates, one panel for 10 tosses and one for 100. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-9-answer
+#| echo: true
+#| fig-alt: "Two histograms of 10,000 bootstrap estimates of the probability of heads. For 10 tosses the estimates take only a few separate values from about 0.2 to 1, with a lopsided shape that stops at 1, while for 100 tosses they form a narrow, nearly bell-shaped histogram centered near 0.7."
+rng = np.random.default_rng(0)
+fig, axes = plt.subplots(1, 2, figsize=(8, 4))
+for ax, (n, heads) in zip(axes, [(10, 7), (100, 70)]):
+    tosses = np.repeat([1, 0], [heads, n - heads])
+    boot = rng.choice(tosses, size=(10_000, n)).mean(axis=1)
+    ax.hist(boot, bins=np.linspace(0, 1, 41))
+    ax.set_title(f"{n} tosses")
+plt.show()
+```
+
+###
+
+With 10 tosses a resample can only give 0, 0.1, 0.2, and so on, so the histogram is a row of separate bars, lopsided because it cannot pass 1. With 100 tosses the bars are finer and the shape is close to a bell curve.
+
+### Exercise 10
+
+Finish the plot. Overlay a histogram of the posterior samples in each panel, share the horizontal axis, and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Overlay a histogram of the posterior samples in each panel, share the horizontal axis, and add a title, a subtitle stating the main finding, axis labels, a caption, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: bayesian-and-frequentist-uncertainty-10-answer
+#| echo: true
+#| fig-alt: "Two panels, for 10 and 100 tosses with 70 percent heads, each overlaying a histogram of 10,000 bootstrap estimates of the probability of heads on a histogram of 10,000 posterior samples under a uniform prior. In both panels the two histograms cover about the same range, and both are much narrower for 100 tosses, as the subtitle says."
+rng = np.random.default_rng(0)
+fig, axes = plt.subplots(1, 2, figsize=(8, 4.4), sharex=True)
+bins = np.linspace(0, 1, 41)
+for ax, (n, heads) in zip(axes, [(10, 7), (100, 70)]):
+    tosses = np.repeat([1, 0], [heads, n - heads])
+    boot = rng.choice(tosses, size=(10_000, n)).mean(axis=1)
+    post = stats.beta(1 + heads, 1 + n - heads).rvs(10_000, random_state=0)
+    ax.hist(boot, bins=bins, alpha=0.6, label="Bootstrap")
+    ax.hist(post, bins=bins, alpha=0.6, label="Posterior")
+    ax.set_title(f"{heads} heads in {n} tosses", fontsize=10)
+    ax.set_xlabel("Probability of heads")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+axes[0].set_ylabel("Count of 10,000 draws")
+axes[1].legend(frameon=False, loc="upper left")
+fig.suptitle("Bootstrap and Posterior Uncertainty About a Coin", fontweight="bold")
+fig.text(0.5, 0.915, "The bootstrap and the posterior agree, and both narrow sharply with 10 times the tosses",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: simulated coin tosses after the book's bootstrap example, posterior under a uniform prior",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.92])
+plt.show()
+```
+
+###
+
+The two histograms cover nearly the same range in each panel, though for 10 tosses the posterior is smooth while the bootstrap can only take 11 values. Both shrink to a narrow peak near 0.7 with 100 tosses.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: bayesian-and-frequentist-uncertainty-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows two ways of measuring uncertainty about a coin's probability of heads, bootstrap estimates and posterior samples, for 7 heads in 10 tosses and 70 heads in 100. In each panel the two histograms cover about the same range, and both are much narrower with 100 tosses.
+
+###
+
+*Frequentist statistics* treats the data as random and the parameter as a fixed unknown, while *Bayesian statistics* treats the observed data as fixed and the parameter as random. The bootstrap is the frequentist's tool here, and the posterior the Bayesian's.
+
+## Summary
+
+This tutorial covered [Chapter 4: Statistics](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=137) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **scikit-learn** to tame an overfit polynomial with ridge regression and cross-validation, **SciPy** and **NumPy** to measure uncertainty about a coin with Bayes' rule and the bootstrap, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [cross-validation](https://scikit-learn.org/stable/modules/cross_validation.html) and the bootstrap chapters of [*Computer Age Statistical Inference*](https://hastie.su.domains/CASI/) by Bradley Efron and Trevor Hastie, which the chapter cites.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `statistics` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your statistics repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/statistics/blob/main/work.qmd
+```
+
+###
+
+The *bias-variance tradeoff* says that an estimator's mean squared error is its squared bias plus its variance. A ridge penalty adds a little bias but removes much more variance, which is why it lowered the test error.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/statistics/work.html
+```
+
+###
+
+A prior is *conjugate* to a likelihood when the posterior is in the same family as the prior, as the beta prior is for coin tosses. The chapter gives two more such pairs, the Dirichlet prior for a die and the Gaussian prior for a Gaussian mean.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "statistics")
+```
