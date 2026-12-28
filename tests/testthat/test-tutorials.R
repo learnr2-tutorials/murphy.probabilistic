@@ -153,7 +153,7 @@ test_that("tutorial data files exist, are used, and are documented", {
 test_that("every download URL points at a file in a tutorial's data/", {
   skip_if(length(tutorial_names()) == 0, "No tutorials yet")
   prefix <- "https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/"
-  pattern <- "https://[^ )`\"]*murphy\\.probabilistic[^ )`\"]*/data/[^ )`\"]+"
+  pattern <- "https://[^ )`\"]*murphy\\.probabilistic[^ )`\"]*/data/[^ ,)`\"]+"
 
   for (name in tutorial_names()) {
     lines <- tutorial_lines(name)
