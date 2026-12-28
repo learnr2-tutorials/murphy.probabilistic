@@ -1,0 +1,1048 @@
+---
+title: "Exemplar-based Methods"
+subtitle: "K nearest neighbors on Iris flowers and the curse of dimensionality, then kernel density estimation and kernel regression on Old Faithful."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 16
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from scipy.stats import norm
+from sklearn.model_selection import cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 16: Exemplar-based Methods](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=577) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[scikit-learn](https://scikit-learn.org/stable/)** to classify Iris flowers with their nearest neighbors and watch noise features defeat them, **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[SciPy](https://docs.scipy.org/doc/scipy/)** to estimate a density and a regression curve with kernels for the Old Faithful geyser, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `exemplar-methods`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Exemplar-based Methods"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named exemplar-methods. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Exemplar-based Methods\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+In this section we consider various kinds of nonparametric models, that keep the training data around. Since the models keep the training examples around at test time, we call them exemplar-based models.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface and its percent formatter for axis labels, the normal distribution from **SciPy**, and the **scikit-learn** tools for nearest neighbor classification and cross-validation. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface and its percent formatter for axis labels, the normal distribution from SciPy, and the scikit-learn tools for nearest neighbor classification and cross-validation. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
+from scipy.stats import norm
+from sklearn.model_selection import cross_val_score
+from sklearn.neighbors import KNeighborsClassifier
+```
+
+###
+
+Fitting an exemplar-based model mostly means storing the data, so the work happens at prediction time. For large datasets, libraries such as **[FAISS](https://github.com/facebookresearch/faiss)** find approximate nearest neighbors far faster than checking every stored example.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `exemplar-methods` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the exemplar-methods repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+exemplar-methods $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's own nearest neighbor and kernel figures use small simulated datasets, made by notebooks in the book's companion repository, [pyprobml](https://github.com/probml/pyprobml). This tutorial applies the same methods to two classic real datasets, Fisher's Iris flowers and the eruptions of Old Faithful.
+
+## K nearest neighbors and the curse of dimensionality
+
+This section classifies Iris flowers by the species of their nearest neighbors, chooses the number of neighbors by cross-validation, and then watches useless features ruin the distances.
+
+### Exercise 1
+
+Download `iris.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/exemplar-methods/data/iris.csv` and save it as `data/iris.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-1
+#| echo: false
+learnr2::question(
+  "Download iris.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/exemplar-methods/data/iris.csv and save it as data/iris.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+exemplar-methods $ ls data
+iris.csv
+```
+
+###
+
+`iris.csv` is the same Iris data as in the Introduction tutorial, 150 flowers with four measurements in centimeters. All four measurements share one unit, so the plain straight-line distance between two flowers makes sense without rescaling.
+
+### Exercise 2
+
+Add a chunk that reads `data/iris.csv` and prints its size and the number of flowers of each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/iris.csv and prints its size and the number of flowers of each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-2-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+print(iris.shape)
+iris["species"].value_counts()
+```
+
+###
+
+In this section, we discuss one of the simplest kind of classifier, known as the K nearest neighbor (KNN) classifier. To classify a new flower, it finds the K stored flowers closest to it and reports the share of them that belong to each species.
+
+### Exercise 3
+
+Fit a nearest neighbor classifier with K = 5 to all four measurements. For a new flower measuring 6.0, 2.9, 4.9, and 1.6 cm, show its five nearest neighbors with their distances, and the predicted probability of each species. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-3
+#| echo: false
+learnr2::question(
+  "Fit a nearest neighbor classifier with K = 5 to all four measurements. For a new flower measuring 6.0, 2.9, 4.9, and 1.6 cm, show its five nearest neighbors with their distances, and the predicted probability of each species. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-3-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris.drop(columns="species")
+knn = KNeighborsClassifier(n_neighbors=5).fit(X, iris["species"])
+flower = pd.DataFrame([[6.0, 2.9, 4.9, 1.6]], columns=X.columns)
+distances, rows = knn.kneighbors(flower)
+print(pd.Series(knn.predict_proba(flower)[0], index=knn.classes_))
+iris.iloc[rows[0]].assign(distance=distances[0].round(2))
+```
+
+###
+
+Three of the five neighbors are Virginica and two are Versicolor, so the classifier gives Virginica a probability of 0.6. That is the same three-to-two split as the chapter's own example of a classifier with five neighbors.
+
+### Exercise 4
+
+Change the code to fit the classifier with K = 1, classify all 150 flowers, and show the share it gets wrong. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-4
+#| echo: false
+learnr2::question(
+  "Change the code to fit the classifier with K = 1, classify all 150 flowers, and show the share it gets wrong. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-4-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris.drop(columns="species")
+knn = KNeighborsClassifier(n_neighbors=1).fit(X, iris["species"])
+print("Misclassification rate:", (knn.predict(X) != iris["species"]).mean())
+```
+
+###
+
+With one neighbor, every flower's nearest neighbor is itself, so the training error is 0 and the classifier has simply memorized the data. Each stored flower then owns the region of points closer to it than to any other flower, a partition called a *Voronoi tessellation*.
+
+### Exercise 5
+
+Make a table of the misclassification rate on the 150 training flowers and the 5-fold cross-validated misclassification rate, for K of 1, 3, 5, 7, 10, 15, 20, 30, 40, 50, 75, and 100. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-5
+#| echo: false
+learnr2::question(
+  "Make a table of the misclassification rate on the 150 training flowers and the 5-fold cross-validated misclassification rate, for K of 1, 3, 5, 7, 10, 15, 20, 30, 40, 50, 75, and 100. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-5-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris.drop(columns="species")
+rows = []
+for k in [1, 3, 5, 7, 10, 15, 20, 30, 40, 50, 75, 100]:
+    knn = KNeighborsClassifier(n_neighbors=k)
+    rows.append({
+        "k": k,
+        "train_error": 1 - knn.fit(X, iris["species"]).score(X, iris["species"]),
+        "cv_error": 1 - cross_val_score(knn, X, iris["species"], cv=5).mean(),
+    })
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+The test error shows the usual U-shaped curve. Cross-validated error falls from 0.040 at K = 1 to 0.020 at K = 7 and 10, then climbs to 0.353 at K = 100, where each vote takes in most of the training flowers.
+
+### Exercise 6
+
+Data spread evenly over a unit cube in D dimensions needs a smaller cube with edge length $p^{1/D}$ to hold a fraction p of it. Show that edge length for p of 0.01 and 0.1, and D of 1, 2, 3, 5, 7, and 10. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-6
+#| echo: false
+learnr2::question(
+  "Data spread evenly over a unit cube in D dimensions needs a smaller cube with edge length p^(1/D) to hold a fraction p of it. Show that edge length for p of 0.01 and 0.1, and D of 1, 2, 3, 5, 7, and 10. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-6-answer
+#| echo: true
+dims = [1, 2, 3, 5, 7, 10]
+pd.DataFrame(
+    {f"D = {d}": [p ** (1 / d) for p in [0.01, 0.1]] for d in dims},
+    index=pd.Index([0.01, 0.1], name="fraction"),
+).round(2)
+```
+
+###
+
+The main statistical problem with KNN classifiers is that they do not work well with high dimensional inputs, due to the curse of dimensionality. The basic problem is that the volume of space grows exponentially fast with dimension, so you might have to look quite far away in space to find your nearest neighbor.
+
+### Exercise 7
+
+In your own words, what is the curse of dimensionality?
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-7
+#| echo: false
+learnr2::question(
+  "In your own words, what is the curse of dimensionality?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The curse of dimensionality is that space grows so fast with the number of dimensions that even a small share of the data is spread across most of the range. In 10 dimensions, a cube holding 1% of evenly spread data needs edges 0.63 long, so a point's nearest neighbors are not really near.
+
+###
+
+Since the range of the data is only 0 to 1 along each dimension, we see that the method is no longer very local, despite the name “nearest neighbor”. The trouble with looking at neighbors that are so far away is that they may not be good predictors about the behavior of the function at a given point.
+
+### Exercise 8
+
+Add pure-noise columns to the four measurements, each uniform between 0 and 8 with seed 0. Show the 5-fold cross-validated misclassification rate of the classifier with K = 10, for 0, 1, 2, 4, 8, 16, and 32 noise columns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-8
+#| echo: false
+learnr2::question(
+  "Add pure-noise columns to the four measurements, each uniform between 0 and 8 with seed 0. Show the 5-fold cross-validated misclassification rate of the classifier with K = 10, for 0, 1, 2, 4, 8, 16, and 32 noise columns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-8-answer
+#| echo: true
+iris = pd.read_csv("data/iris.csv")
+X = iris.drop(columns="species").to_numpy()
+noise = np.random.default_rng(0).uniform(0, 8, size=(150, 32))
+rows = []
+for n_noise in [0, 1, 2, 4, 8, 16, 32]:
+    X_noisy = np.hstack([X, noise[:, :n_noise]])
+    error = 1 - cross_val_score(KNeighborsClassifier(n_neighbors=10), X_noisy, iris["species"], cv=5).mean()
+    rows.append({"noise_columns": n_noise, "cv_error": error})
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+One noise column quadruples the error, from 0.020 to 0.080, and 32 of them push it to 0.493, as the distances between flowers come to be dominated by noise. The four real measurements are still there, but the classifier has no way to know that they matter more than the rest.
+
+### Exercise 9
+
+Change the code to plot the cross-validated misclassification rate against K, for the same 12 values of K, with one line each for 0, 2, and 8 noise columns. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the cross-validated misclassification rate against K, for the same 12 values of K, with one line each for 0, 2, and 8 noise columns. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-9-answer
+#| echo: true
+#| fig-alt: "Line chart of 5-fold cross-validated misclassification rate against the number of neighbors K, from 1 to 100, with one line each for 0, 2, and 8 noise columns. The line with no noise columns stays lowest until K is near 100, the line with 2 noise columns sits higher, and the line with 8 sits highest and is lowest near K of 40."
+iris = pd.read_csv("data/iris.csv")
+X = iris.drop(columns="species").to_numpy()
+noise = np.random.default_rng(0).uniform(0, 8, size=(150, 32))
+ks = [1, 3, 5, 7, 10, 15, 20, 30, 40, 50, 75, 100]
+fig, ax = plt.subplots(figsize=(7, 4.5))
+for n_noise in [0, 2, 8]:
+    X_noisy = np.hstack([X, noise[:, :n_noise]])
+    errors = [1 - cross_val_score(KNeighborsClassifier(n_neighbors=k), X_noisy, iris["species"], cv=5).mean()
+              for k in ks]
+    ax.plot(ks, errors, marker="o", label=f"{n_noise} noise columns")
+ax.legend()
+plt.show()
+```
+
+###
+
+Noise columns push the whole curve up, and with 8 of them the best K moves from 7 to 40, because averaging over more neighbors washes out some of the noise. Only at K = 100, where every model underfits, does the curve with no noise rise to meet the others.
+
+### Exercise 10
+
+Finish the plot. Show the error as a percentage, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Show the error as a percentage, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-10-answer
+#| echo: true
+#| fig-alt: "Finished line chart of 5-fold cross-validated misclassification rate, as a percentage, against the number of neighbors K for Iris flowers, with one line each for the four measurements plus 0, 2, and 8 noise columns. As the subtitle says, the lowest error rises from 2% with no noise columns to 12% with 2 and 29% with 8."
+iris = pd.read_csv("data/iris.csv")
+X = iris.drop(columns="species").to_numpy()
+noise = np.random.default_rng(0).uniform(0, 8, size=(150, 32))
+ks = [1, 3, 5, 7, 10, 15, 20, 30, 40, 50, 75, 100]
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+for n_noise in [0, 2, 8]:
+    X_noisy = np.hstack([X, noise[:, :n_noise]])
+    errors = [1 - cross_val_score(KNeighborsClassifier(n_neighbors=k), X_noisy, iris["species"], cv=5).mean()
+              for k in ks]
+    ax.plot(ks, errors, marker="o", label=f"{n_noise} noise columns")
+ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
+fig.suptitle("Cross-Validated Error of K Nearest Neighbors on Iris Flowers", fontweight="bold")
+ax.set_title("The lowest error rises from 2% to 12% with 2 noise columns, and to 29% with 8", fontsize=10, color="#444444")
+ax.set_xlabel("Number of neighbors (K)")
+ax.set_ylabel("Misclassification rate (5-fold CV)")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Fisher's Iris data (1936), with uniform noise columns (seed 0)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Each noise column adds a dimension in which flowers of the same species are no closer than flowers of different species. The more such dimensions there are, the less a flower's nearest neighbors have to say about its species.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows the cross-validated misclassification rate of nearest neighbor classifiers on Iris flowers as the number of neighbors grows, for the four measurements plus 0, 2, and 8 noise columns. The lowest error rises from 2% with no noise to 12% with 2 noise columns and 29% with 8.
+
+###
+
+The chapter's remedy is to learn the distance itself, often through an embedding network, which it calls *deep metric learning*, or DML. The basic idea in DML is to learn the embedding function such that similar examples are closer than dissimilar examples.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add nearest neighbors and the curse of dimensionality
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: k-nearest-neighbors-and-the-curse-of-dimensionality-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add nearest neighbors and the curse of dimensionality\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+exemplar-methods $ git log --oneline -3
+8c3d1e7 Add nearest neighbors and the curse of dimensionality
+2a90f45 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+KNN classifiers store all the training data. This is obviously very wasteful of space.
+
+## Kernel density estimation and kernel regression
+
+This section estimates the distribution of waiting times between eruptions of Old Faithful by placing a small bump on every eruption, and then predicts the wait from the length of the eruption the same way.
+
+### Exercise 1
+
+Download `faithful.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/exemplar-methods/data/faithful.csv` and save it as `data/faithful.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-1
+#| echo: false
+learnr2::question(
+  "Download faithful.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/exemplar-methods/data/faithful.csv and save it as data/faithful.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+exemplar-methods $ ls data
+faithful.csv  iris.csv
+```
+
+###
+
+`faithful.csv` records 272 eruptions of the Old Faithful geyser in Yellowstone National Park: the length of each eruption and the wait until the next one, both in minutes. It is R's `faithful` dataset, from Wolfgang Härdle's 1991 book *Smoothing Techniques*, and the book's data repository has the same file.
+
+### Exercise 2
+
+Add a chunk that reads `data/faithful.csv` and shows summary statistics for both columns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/faithful.csv and shows summary statistics for both columns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-2-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+faithful.describe().round(2)
+```
+
+###
+
+Waiting times run from 43 to 96 minutes, and their mean of 70.90 sits well below their median of 76. A gap like that between mean and median hints that the waits are not one symmetric hump.
+
+### Exercise 3
+
+Estimate the density of waiting times by averaging one normal curve per eruption, each with a standard deviation (bandwidth) of 4 minutes, over a grid from 30 to 110 minutes in steps of 0.5. Show the area under the estimate and the waits where it peaks. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-3
+#| echo: false
+learnr2::question(
+  "Estimate the density of waiting times by averaging one normal curve per eruption, each with a standard deviation (bandwidth) of 4 minutes, over a grid from 30 to 110 minutes in steps of 0.5. Show the area under the estimate and the waits where it peaks. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-3-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+grid = np.arange(30, 110.5, 0.5)
+density = norm.pdf(grid[:, None], faithful["waiting"].to_numpy(), 4).mean(axis=1)
+peaks = grid[1:-1][(density[1:-1] > density[:-2]) & (density[1:-1] > density[2:])]
+print("Area:", (density * 0.5).sum().round(3))
+print("Peaks at:", peaks)
+```
+
+###
+
+In this section, we consider a form of non-parametric density estimation known as kernel density estimation or KDE. Averaging one Gaussian per eruption gives two peaks, at 53.5 and 80 minutes, so Old Faithful has a short wait and a long wait.
+
+### Exercise 4
+
+Repeat that for bandwidths of 1, 2, 4, 8, and 16 minutes, and show for each one the number of peaks and where they are. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-4
+#| echo: false
+learnr2::question(
+  "Repeat that for bandwidths of 1, 2, 4, 8, and 16 minutes, and show for each one the number of peaks and where they are. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-4-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+grid = np.arange(30, 110.5, 0.5)
+rows = []
+for h in [1, 2, 4, 8, 16]:
+    density = norm.pdf(grid[:, None], faithful["waiting"].to_numpy(), h).mean(axis=1)
+    peaks = grid[1:-1][(density[1:-1] > density[:-2]) & (density[1:-1] > density[2:])]
+    rows.append({"bandwidth": h, "n_peaks": len(peaks), "peaks": list(peaks)})
+pd.DataFrame(rows)
+```
+
+###
+
+A bandwidth of 1 minute gives 8 peaks, most of them noise from waits that happen to repeat, while 16 minutes blurs the two groups into one peak at 74. The bandwidth controls the complexity of the estimate, much as the number of neighbors does for a KNN classifier.
+
+### Exercise 5
+
+Compute the chapter's rule-of-thumb bandwidth for the waiting times, $h = \hat\sigma \, (4 / 3N)^{1/5}$, where $\hat\sigma$ is 1.4826 times the median absolute deviation from the median. Show the deviation, $\hat\sigma$, h, and the peaks of the estimate at that bandwidth. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-5
+#| echo: false
+learnr2::question(
+  "Compute the chapter's rule-of-thumb bandwidth for the waiting times, h = sigma-hat (4 / 3N)^(1/5), where sigma-hat is 1.4826 times the median absolute deviation from the median. Show the deviation, sigma-hat, h, and the peaks of the estimate at that bandwidth. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-5-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+waiting = faithful["waiting"].to_numpy()
+mad = np.median(np.abs(waiting - np.median(waiting)))
+sigma = 1.4826 * mad
+h = sigma * (4 / (3 * len(waiting))) ** (1 / 5)
+grid = np.arange(30, 110.5, 0.5)
+density = norm.pdf(grid[:, None], waiting, h).mean(axis=1)
+print("Median absolute deviation:", mad)
+print("Robust standard deviation:", sigma.round(2))
+print("Bandwidth:", h.round(2))
+print("Peaks at:", grid[1:-1][(density[1:-1] > density[:-2]) & (density[1:-1] > density[2:])])
+```
+
+###
+
+The rule gives a bandwidth of 4.09 minutes, close to the 4 used above, with the same two peaks. It is optimal when the data are Gaussian, which these are not, and the median absolute deviation keeps a few extreme waits from inflating it.
+
+### Exercise 6
+
+Change the code to plot a histogram of the waiting times on a density scale, with the estimates for bandwidths of 1, 4.09, and 16 minutes drawn over it. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-6
+#| echo: false
+learnr2::question(
+  "Change the code to plot a histogram of the waiting times on a density scale, with the estimates for bandwidths of 1, 4.09, and 16 minutes drawn over it. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-6-answer
+#| echo: true
+#| fig-alt: "Histogram of 272 Old Faithful waiting times on a density scale, with three kernel density curves. The bandwidth 1 curve follows nearly every bump of the histogram, the bandwidth 4.09 curve has two smooth peaks near 54 and 80 minutes, and the bandwidth 16 curve is one broad hump."
+faithful = pd.read_csv("data/faithful.csv")
+waiting = faithful["waiting"].to_numpy()
+grid = np.arange(30, 110.5, 0.5)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.hist(waiting, bins=30, density=True, color="lightgray")
+for h in [1, 4.09, 16]:
+    ax.plot(grid, norm.pdf(grid[:, None], waiting, h).mean(axis=1), label=f"bandwidth {h}")
+ax.legend()
+plt.show()
+```
+
+###
+
+The 1-minute curve chases every bar of the histogram, the 16-minute curve smears both groups into one hump, and the 4.09-minute curve shows the two groups cleanly. The disadvantage is that the model takes a lot of memory (you need to store all the data) and a lot of time to evaluate.
+
+### Exercise 7
+
+Start a new chunk. Predict waiting time from eruption length by kernel regression: weight every eruption by a normal curve with a bandwidth of 0.33 minutes centered on the query, and average the waits. Show predictions for eruptions of 2, 3, and 4.5 minutes. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-7
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Predict waiting time from eruption length by kernel regression: weight every eruption by a normal curve with a bandwidth of 0.33 minutes centered on the query, and average the waits. Show predictions for eruptions of 2, 3, and 4.5 minutes. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-7-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+queries = np.array([2, 3, 4.5])
+kernel = norm.pdf(queries[:, None], faithful["eruptions"].to_numpy(), 0.33)
+weights = kernel / kernel.sum(axis=1, keepdims=True)
+pd.DataFrame({"eruptions": queries, "predicted_wait": weights @ faithful["waiting"]}).round(2)
+```
+
+###
+
+Each prediction is a weighted average of all 272 waits, with weights that fall off with the distance in eruption length, so a 2-minute eruption predicts a wait of 54.06 minutes and a 4.5-minute one 80.81. This method is called kernel regression, kernel smoothing, or the Nadaraya-Watson (N-W) model.
+
+### Exercise 8
+
+Add a column with the weighted standard deviation of the waits at each of those eruption lengths, using the same weights. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-8
+#| echo: false
+learnr2::question(
+  "Add a column with the weighted standard deviation of the waits at each of those eruption lengths, using the same weights. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-8-answer
+#| echo: true
+faithful = pd.read_csv("data/faithful.csv")
+queries = np.array([2, 3, 4.5])
+kernel = norm.pdf(queries[:, None], faithful["eruptions"].to_numpy(), 0.33)
+weights = kernel / kernel.sum(axis=1, keepdims=True)
+mean = weights @ faithful["waiting"]
+sd = np.sqrt(weights @ faithful["waiting"] ** 2 - mean ** 2)
+pd.DataFrame({"eruptions": queries, "predicted_wait": mean, "sd": sd}).round(2)
+```
+
+###
+
+Sometimes it is useful to compute the predictive variance, as well as the predictive mean. The spread is 5.63 and 5.29 minutes inside the two groups of eruptions, but 10.44 at 3 minutes, between them, where nearby eruptions come from both groups.
+
+### Exercise 9
+
+Change the code to plot waiting time against eruption length for all 272 eruptions, with the kernel regression curve from 1.5 to 5.2 minutes and a band two weighted standard deviations above and below it. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot waiting time against eruption length for all 272 eruptions, with the kernel regression curve from 1.5 to 5.2 minutes and a band two weighted standard deviations above and below it. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-9-answer
+#| echo: true
+#| fig-alt: "Scatter plot of waiting time against eruption length for 272 eruptions, with an S-shaped kernel regression curve and a shaded band around it. The curve is flat near 54 minutes for short eruptions and near 80 for long ones, and the band is widest around 3 minutes, between the two clusters of points."
+faithful = pd.read_csv("data/faithful.csv")
+grid = np.arange(1.5, 5.25, 0.05)
+kernel = norm.pdf(grid[:, None], faithful["eruptions"].to_numpy(), 0.33)
+weights = kernel / kernel.sum(axis=1, keepdims=True)
+mean = weights @ faithful["waiting"]
+sd = np.sqrt(weights @ faithful["waiting"] ** 2 - mean ** 2)
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.scatter(faithful["eruptions"], faithful["waiting"], color="gray", alpha=0.5)
+ax.plot(grid, mean)
+ax.fill_between(grid, mean - 2 * sd, mean + 2 * sd, alpha=0.2)
+plt.show()
+```
+
+###
+
+The curve is nearly flat within each cluster and climbs steeply between them, around 3 minutes. The band is widest there too, because the few eruptions of that length are followed by both short and long waits.
+
+### Exercise 10
+
+Finish the plot. Add a title, a subtitle stating the main finding, axis labels with units, a legend, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a title, a subtitle stating the main finding, axis labels with units, a legend, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: kernel-density-estimation-and-kernel-regression-10-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of waiting time against eruption length for 272 Old Faithful eruptions, with the kernel regression mean and a band of two weighted standard deviations. As the subtitle says, short eruptions are followed by waits near 54 minutes and long ones by waits near 80, and the band is widest between the two groups."
+faithful = pd.read_csv("data/faithful.csv")
+grid = np.arange(1.5, 5.25, 0.05)
+kernel = norm.pdf(grid[:, None], faithful["eruptions"].to_numpy(), 0.33)
+weights = kernel / kernel.sum(axis=1, keepdims=True)
+mean = weights @ faithful["waiting"]
+sd = np.sqrt(weights @ faithful["waiting"] ** 2 - mean ** 2)
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.scatter(faithful["eruptions"], faithful["waiting"], color="gray", alpha=0.5, label="Eruptions (272)")
+ax.plot(grid, mean, label="Kernel regression mean")
+ax.fill_between(grid, mean - 2 * sd, mean + 2 * sd, alpha=0.2, label="Mean ± 2 weighted SD")
+fig.suptitle("Waiting Time by Eruption Length at Old Faithful", fontweight="bold")
+ax.set_title("Short eruptions predict waits near 54 minutes and long ones near 80", fontsize=10, color="#444444")
+ax.set_xlabel("Eruption length (minutes)")
+ax.set_ylabel("Wait until the next eruption (minutes)")
+ax.legend(frameon=False, loc="lower right")
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: Old Faithful eruptions (Härdle 1991), R's faithful dataset",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+A straight line would miss both the flat stretches and the steep rise, while the kernel regression curve follows the data without any assumed shape. The price is the bandwidth, which, like the number of neighbors in a KNN classifier, has to be chosen.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: kernel-density-estimation-and-kernel-regression-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows waiting time against eruption length for 272 eruptions of Old Faithful, with a kernel regression curve and a band of two weighted standard deviations. Short eruptions are followed by waits near 54 minutes and long ones by waits near 80, and the band is widest around 3 minutes, between the two groups.
+
+###
+
+Fitting a small weighted straight line around each point, instead of a weighted average, gives *LOESS*, or locally weighted regression. This is often used when annotating scatter plots with local trend lines.
+
+## Summary
+
+This tutorial covered [Chapter 16: Exemplar-based Methods](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=577) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **scikit-learn** to classify Iris flowers with their nearest neighbors and watch noise features defeat them, **NumPy**, **pandas**, and **SciPy** to estimate a density and a regression curve with kernels for the Old Faithful geyser, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [nearest neighbors](https://scikit-learn.org/stable/modules/neighbors.html) and on [density estimation](https://scikit-learn.org/stable/modules/density.html).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `exemplar-methods` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your exemplar-methods repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/exemplar-methods/blob/main/work.qmd
+```
+
+###
+
+The chapter shows that a KNN classifier is what you get from a kernel density estimate for each class whose window grows until it holds K points. Both halves of your page rest on the same idea, a prediction built from the stored examples nearest the query.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/exemplar-methods/work.html
+```
+
+###
+
+Although Gaussian kernels are popular, they have unbounded support. Kernels with compact support, such as the boxcar or the Epanechnikov kernel, give every point outside a fixed window a weight of exactly zero, which makes them faster to evaluate.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "exemplar-methods")
+```

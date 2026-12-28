@@ -1,0 +1,1062 @@
+---
+title: "Neural Networks for Sequences"
+subtitle: "Attention as kernel regression on the chapter's noisy curve, and self-attention with positional encoding on one of its sentences."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 15
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.special import softmax
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 15: Neural Networks for Sequences](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=533) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[NumPy](https://numpy.org/doc/stable/)**, **[pandas](https://pandas.pydata.org/docs/)**, and **[SciPy](https://docs.scipy.org/doc/scipy/)** to compute attention by hand, first as kernel regression on a noisy curve and then as self-attention on a sentence, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `neural-nets-sequences`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Neural Networks for Sequences"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named neural-nets-sequences. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Neural Networks for Sequences\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+In this chapter, we discuss various kinds of neural networks for sequences. Such models have many applications, such as machine translation, speech recognition, text classification, image captioning, etc.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, **Matplotlib**'s plotting interface, and the softmax function from **SciPy**. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, Matplotlib's plotting interface, and the softmax function from SciPy. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from scipy.special import softmax
+```
+
+###
+
+A recurrent neural network or RNN is a neural network which maps from an input space of sequences to an output space of sequences in a stateful way. Training one takes a deep learning library such as **[PyTorch](https://pytorch.org/docs/stable/)** or **[JAX](https://docs.jax.dev/)**, but the attention in this tutorial needs only matrix arithmetic.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `neural-nets-sequences` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the neural-nets-sequences repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+neural-nets-sequences $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's kernel regression example comes from the book *[Dive into Deep Learning](https://d2l.ai/)*, by way of a notebook in the book's companion repository, [pyprobml](https://github.com/probml/pyprobml). The chapter's other examples, such as classifying movie reviews and translating sentences, need large downloads and hours of training on a GPU.
+
+## Attention as kernel regression
+
+This section predicts a noisy curve with weighted averages of nearby training points, and reads those weights as attention.
+
+### Exercise 1
+
+Download `kernel_regression.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/neural-nets-sequences/data/kernel_regression.csv` and save it as `data/kernel_regression.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: attention-as-kernel-regression-1
+#| echo: false
+learnr2::question(
+  "Download kernel_regression.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/neural-nets-sequences/data/kernel_regression.csv and save it as data/kernel_regression.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+neural-nets-sequences $ ls data
+kernel_regression.csv
+```
+
+###
+
+`kernel_regression.csv` was made with the chapter's own code, which draws 50 training inputs at random between 0 and 5 and adds Gaussian noise with a standard deviation of 0.5 to the curve $2\sin(x) + x^{0.8}$. Its 50 test inputs run from 0 to 4.9 in steps of 0.1, and their outputs are the true curve, with no noise.
+
+### Exercise 2
+
+Add a chunk that reads `data/kernel_regression.csv`, counts the rows in each set, and prints the first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: attention-as-kernel-regression-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/kernel_regression.csv, counts the rows in each set, and prints the first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-2-answer
+#| echo: true
+reg = pd.read_csv("data/kernel_regression.csv")
+print(reg["set"].value_counts())
+reg.head()
+```
+
+###
+
+The training rows are sorted by `x`, so the first five are the five smallest inputs, all below 0.5. Keeping them sorted makes the weight matrices later in this section easy to read.
+
+### Exercise 3
+
+Change the code to predict every test point with the average of the 50 training outputs, and show the mean squared error of those predictions against the true curve. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: attention-as-kernel-regression-3
+#| echo: false
+learnr2::question(
+  "Change the code to predict every test point with the average of the 50 training outputs, and show the mean squared error of those predictions against the true curve. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-3-answer
+#| echo: true
+reg = pd.read_csv("data/kernel_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+print("Prediction:", train["y"].mean())
+print("Mean squared error:", np.mean((train["y"].mean() - test["y"]) ** 2))
+```
+
+###
+
+This prediction gives every training point the same weight, one fiftieth, whatever the test input. The result is a flat line at 2.43, with an error of 0.91.
+
+### Exercise 4
+
+For a query at x = 2.5, score each training point by minus half its squared distance from 2.5, and turn the scores into weights with a softmax. Show the weights' sum, the weighted average of y, and the five heaviest training points. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: attention-as-kernel-regression-4
+#| echo: false
+learnr2::question(
+  "For a query at x = 2.5, score each training point by minus half its squared distance from 2.5, and turn the scores into weights with a softmax. Show the weights' sum, the weighted average of y, and the five heaviest training points. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-4-answer
+#| echo: true
+reg = pd.read_csv("data/kernel_regression.csv")
+train = reg[reg["set"] == "train"]
+weights = softmax(-0.5 * (2.5 - train["x"]) ** 2)
+print("Sum of weights:", weights.sum())
+print("Prediction at 2.5:", weights @ train["y"])
+train.assign(weight=weights).nlargest(5, "weight").round(3)
+```
+
+###
+
+Attention computes a weighted average of a set of values, where the weights are derived by comparing the query vector to a set of keys. Here the query is 2.5, the keys are the 50 training inputs, the values are their outputs, and the weighted average is 2.89.
+
+### Exercise 5
+
+Repeat that for all 50 test inputs at once, making a 50 by 50 matrix of weights with one row per test input. Predict each test point and show the mean squared error against the true curve. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: attention-as-kernel-regression-5
+#| echo: false
+learnr2::question(
+  "Repeat that for all 50 test inputs at once, making a 50 by 50 matrix of weights with one row per test input. Predict each test point and show the mean squared error against the true curve. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-5-answer
+#| echo: true
+reg = pd.read_csv("data/kernel_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scores = -0.5 * (test["x"].to_numpy()[:, None] - train["x"].to_numpy()) ** 2
+weights = softmax(scores, axis=1)
+pred = weights @ train["y"]
+print("Weight matrix:", weights.shape)
+print("Mean squared error:", np.mean((pred - test["y"]) ** 2))
+```
+
+###
+
+Each test input now gets its own row of weights, and the error falls from 0.91 for the flat average to 0.43. Thus the outputs become a dynamic weighted combination of the inputs, rather than a fixed weighted combination.
+
+### Exercise 6
+
+Change the code to draw the 50 by 50 weight matrix as a heatmap, with test inputs as rows and training inputs as columns. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: attention-as-kernel-regression-6
+#| echo: false
+learnr2::question(
+  "Change the code to draw the 50 by 50 weight matrix as a heatmap, with test inputs as rows and training inputs as columns. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-6-answer
+#| echo: true
+#| fig-alt: "Heatmap of a 50 by 50 matrix of attention weights, with sorted test inputs as rows and sorted training inputs as columns. A bright band runs along the diagonal from the upper left to the lower right, and the cells far from it are dark."
+reg = pd.read_csv("data/kernel_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+scores = -0.5 * (test["x"].to_numpy()[:, None] - train["x"].to_numpy()) ** 2
+weights = softmax(scores, axis=1)
+fig, ax = plt.subplots(figsize=(5, 4.5))
+im = ax.imshow(weights)
+fig.colorbar(im)
+plt.show()
+```
+
+###
+
+The weights form a bright band along the diagonal, because each sorted test input leans on the training inputs nearest to it. Predicting with a similarity-weighted average of the training outputs is called *kernel regression*, and its weights are a form of nonparametric attention.
+
+### Exercise 7
+
+Add a sharpness, β, that multiplies each distance before it is squared, so a larger β gives a narrower kernel. For β of 0.5, 1, 2, 4, 8, 16, and 32, show the mean squared error on the test points and on the training points themselves. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: attention-as-kernel-regression-7
+#| echo: false
+learnr2::question(
+  "Add a sharpness, beta, that multiplies each distance before it is squared, so a larger beta gives a narrower kernel. For beta of 0.5, 1, 2, 4, 8, 16, and 32, show the mean squared error on the test points and on the training points themselves. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-7-answer
+#| echo: true
+reg = pd.read_csv("data/kernel_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+x_train = train["x"].to_numpy()
+rows = []
+for beta in [0.5, 1, 2, 4, 8, 16, 32]:
+    test_weights = softmax(-0.5 * (beta * (test["x"].to_numpy()[:, None] - x_train)) ** 2, axis=1)
+    train_weights = softmax(-0.5 * (beta * (x_train[:, None] - x_train)) ** 2, axis=1)
+    rows.append({
+        "beta": beta,
+        "train_mse": np.mean((train_weights @ train["y"] - train["y"]) ** 2),
+        "test_mse": np.mean((test_weights @ train["y"] - test["y"]) ** 2),
+    })
+pd.DataFrame(rows).round(3)
+```
+
+###
+
+Training error keeps falling as β grows, to 0.080 at β = 32, because each training point leans more and more on itself. Test error is lowest at β = 4, where it is 0.049, and rises again after that, the overfitting pattern of Chapter 1.
+
+### Exercise 8
+
+Change the code to plot the training points, the true curve, and the predictions for β of 1, 4, and 16 across the test inputs. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: attention-as-kernel-regression-8
+#| echo: false
+learnr2::question(
+  "Change the code to plot the training points, the true curve, and the predictions for beta of 1, 4, and 16 across the test inputs. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-8-answer
+#| echo: true
+#| fig-alt: "Scatter plot of 50 noisy training points with four curves across inputs from 0 to 5: the true curve and the predictions for beta of 1, 4, and 16. The beta 1 curve is flatter than the truth, the beta 4 curve follows it closely, and the beta 16 curve is jagged."
+reg = pd.read_csv("data/kernel_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+fig, ax = plt.subplots(figsize=(7, 4.5))
+ax.scatter(train["x"], train["y"], color="gray", alpha=0.5, label="training points")
+ax.plot(test["x"], test["y"], color="black", label="truth")
+for beta in [1, 4, 16]:
+    weights = softmax(-0.5 * (beta * (test["x"].to_numpy()[:, None] - train["x"].to_numpy())) ** 2, axis=1)
+    ax.plot(test["x"], weights @ train["y"], label=f"beta {beta}")
+ax.legend()
+plt.show()
+```
+
+###
+
+The β = 1 curve is too smooth and misses both the peak and the dip, while the β = 16 curve jumps between neighboring noisy points. The β = 4 curve sits close to the truth across the whole range.
+
+### Exercise 9
+
+Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: attention-as-kernel-regression-9
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: attention-as-kernel-regression-9-answer
+#| echo: true
+#| fig-alt: "Finished scatter plot of 50 noisy training points with the true curve and the kernel regression predictions for beta of 1, 4, and 16, across inputs from 0 to 5. As the subtitle says, beta 4 tracks the true curve, beta 1 smooths it too much, and beta 16 chases the noise."
+reg = pd.read_csv("data/kernel_regression.csv")
+train = reg[reg["set"] == "train"]
+test = reg[reg["set"] == "test"]
+fig, ax = plt.subplots(figsize=(7.2, 4.5))
+ax.scatter(train["x"], train["y"], color="gray", alpha=0.5, label="Training points (50)")
+ax.plot(test["x"], test["y"], color="black", linewidth=2, label="True curve")
+for beta in [1, 4, 16]:
+    weights = softmax(-0.5 * (beta * (test["x"].to_numpy()[:, None] - train["x"].to_numpy())) ** 2, axis=1)
+    ax.plot(test["x"], weights @ train["y"], label=f"β = {beta}")
+fig.suptitle("Kernel Regression Predictions by Kernel Sharpness", fontweight="bold")
+ax.set_title("β = 4 tracks the true curve, β = 1 smooths it away, and β = 16 chases the noise",
+             fontsize=10, color="#444444")
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+ax.legend(frameon=False)
+ax.spines[["top", "right"]].set_visible(False)
+ax.grid(True, alpha=0.3)
+fig.text(0.01, 0.01, "Source: the book's kernel regression data (pyprobml, after Dive into Deep Learning)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Every one of these predictions compares its query with all 50 training points. However, non-parametric methods do not scale well to large training sets, or high-dimensional inputs.
+
+### Exercise 10
+
+Describe what this graphic shows.
+
+```{r}
+#| label: attention-as-kernel-regression-10
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows 50 noisy training points, the true curve, and the kernel regression predictions for three kernel sharpnesses. The β = 4 curve follows the truth, the β = 1 curve is too flat, and the β = 16 curve wiggles through the noise.
+
+###
+
+Parametric attention keeps the softmax of scores but learns how to compare queries with keys. Its most common score is the dot product of a query and a key divided by the square root of their length, which is called *scaled dot-product attention*.
+
+### Exercise 11
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add kernel regression as attention
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: attention-as-kernel-regression-11
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add kernel regression as attention\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+neural-nets-sequences $ git log --oneline -3
+5d2e8a1 Add kernel regression as attention
+c71f0b4 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Note that attention was originally developed for natural language sequence models. However, nowadays it is applied to a variety of models, including vision models.
+
+## Transformers and positional encoding
+
+This section runs one layer of self-attention by hand on a sentence from the chapter, and shows why a transformer must be told the order of the words.
+
+### Exercise 1
+
+Start a new chunk. Split the chapter's sentence below into lowercase words, and give each distinct word a random embedding of 32 numbers, with seed 0, in order of first appearance. Stack the sentence's embeddings into a matrix and print its shape. Render.
+
+```default
+The animal didn’t cross the street because it was too tired
+```
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Split the chapter's sentence below into lowercase words, and give each distinct word a random embedding of 32 numbers, with seed 0, in order of first appearance. Stack the sentence's embeddings into a matrix and print its shape. Render. The animal didn’t cross the street because it was too tired. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-1-answer
+#| echo: true
+words = "The animal didn’t cross the street because it was too tired".lower().split()
+vocab = list(dict.fromkeys(words))
+embedding = dict(zip(vocab, np.random.default_rng(0).normal(size=(len(vocab), 32))))
+X = np.array([embedding[word] for word in words])
+print("Distinct words:", len(vocab))
+print("Embedding matrix:", X.shape)
+```
+
+###
+
+The sentence has 11 words but only 10 distinct ones, so both copies of "the" share one row of numbers. A trained model learns its embeddings from text, but random ones are enough to see how attention moves information between words.
+
+### Exercise 2
+
+Compute self-attention, where every word is a query and all 11 words are the keys and values. Score each pair by the dot product of their embeddings divided by the square root of 32, softmax each row, and show the weight each word gives itself. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-2
+#| echo: false
+learnr2::question(
+  "Compute self-attention, where every word is a query and all 11 words are the keys and values. Score each pair by the dot product of their embeddings divided by the square root of 32, softmax each row, and show the weight each word gives itself. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-2-answer
+#| echo: true
+words = "The animal didn’t cross the street because it was too tired".lower().split()
+vocab = list(dict.fromkeys(words))
+embedding = dict(zip(vocab, np.random.default_rng(0).normal(size=(len(vocab), 32))))
+X = np.array([embedding[word] for word in words])
+weights = softmax(X @ X.T / np.sqrt(32), axis=1)
+pd.Series(np.diag(weights), index=words, name="self_weight").round(2)
+```
+
+###
+
+In *self-attention* the queries, keys, and values all come from the same sequence, so each word's output mixes in the words it resembles. Most words put at least 0.86 of their weight on themselves, but each "the" keeps only 0.43, because its twin has exactly the same embedding.
+
+### Exercise 3
+
+Add a second column to that table with the weights you get when you skip the division by the square root of 32. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-3
+#| echo: false
+learnr2::question(
+  "Add a second column to that table with the weights you get when you skip the division by the square root of 32. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-3-answer
+#| echo: true
+words = "The animal didn’t cross the street because it was too tired".lower().split()
+vocab = list(dict.fromkeys(words))
+embedding = dict(zip(vocab, np.random.default_rng(0).normal(size=(len(vocab), 32))))
+X = np.array([embedding[word] for word in words])
+pd.DataFrame({
+    "scaled": np.diag(softmax(X @ X.T / np.sqrt(32), axis=1)),
+    "unscaled": np.diag(softmax(X @ X.T, axis=1)),
+}, index=words).round(2)
+```
+
+###
+
+Without the scaling every word but "the" puts 1.0 on itself, and each "the" puts 0.5 on itself and 0.5 on its twin, so the attention is all or nothing. Dot products grow with the length of the vectors, and dividing by the square root of that length keeps the softmax from saturating.
+
+### Exercise 4
+
+Go back to the scaled weights and compute the output of self-attention, the weighted average of the embeddings, for every word. Show the distance between the outputs for the two copies of "the". Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-4
+#| echo: false
+learnr2::question(
+  "Go back to the scaled weights and compute the output of self-attention, the weighted average of the embeddings, for every word. Show the distance between the outputs for the two copies of \"the\". Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-4-answer
+#| echo: true
+words = "The animal didn’t cross the street because it was too tired".lower().split()
+vocab = list(dict.fromkeys(words))
+embedding = dict(zip(vocab, np.random.default_rng(0).normal(size=(len(vocab), 32))))
+X = np.array([embedding[word] for word in words])
+outputs = softmax(X @ X.T / np.sqrt(32), axis=1) @ X
+print("Output matrix:", outputs.shape)
+print("Distance between the two outputs for 'the':", np.linalg.norm(outputs[0] - outputs[4]).round(6))
+```
+
+###
+
+The two copies of "the" get the same output, even though one belongs to the animal and the other to the street. In addition to improved speed, self-attention can give improved representations of context.
+
+### Exercise 5
+
+Reverse the order of the words, rerun self-attention, and check whether every word's output is the same as before. Show the largest difference. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-5
+#| echo: false
+learnr2::question(
+  "Reverse the order of the words, rerun self-attention, and check whether every word's output is the same as before. Show the largest difference. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-5-answer
+#| echo: true
+words = "The animal didn’t cross the street because it was too tired".lower().split()
+vocab = list(dict.fromkeys(words))
+embedding = dict(zip(vocab, np.random.default_rng(0).normal(size=(len(vocab), 32))))
+X = np.array([embedding[word] for word in words])
+outputs = softmax(X @ X.T / np.sqrt(32), axis=1) @ X
+X_reversed = X[::-1]
+outputs_reversed = softmax(X_reversed @ X_reversed.T / np.sqrt(32), axis=1) @ X_reversed
+print("Same outputs:", np.allclose(outputs, outputs_reversed[::-1]))
+print("Largest difference:", np.abs(outputs - outputs_reversed[::-1]).max().round(6))
+```
+
+###
+
+The performance of “vanilla” self-attention can be low, since attention is permutation invariant, and hence ignores the input word ordering. To overcome this, we can concatenate the word embeddings with a positional embedding, so that the model knows what order the words occur in.
+
+### Exercise 6
+
+In your own words, what is self-attention?
+
+```{r}
+#| label: transformers-and-positional-encoding-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is self-attention?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+Self-attention is attention in which the queries, keys, and values all come from the same sequence. Each word's output is a weighted average of all the words, with more weight on the words most similar to it.
+
+###
+
+A transformer is a seq2seq model that uses self-attention for the encoder and decoder rather than an RNN. Each of its blocks follows self-attention with a small feedforward network, joined by residual connections and layer normalization.
+
+### Exercise 7
+
+Build the chapter's sinusoidal positional encoding for 60 positions and 32 dimensions: column 2j holds sin(position / 10000^(2j/32)), and column 2j + 1 the cosine of the same angle. Print its shape and the first four rows of the first six columns. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-7
+#| echo: false
+learnr2::question(
+  "Build the chapter's sinusoidal positional encoding for 60 positions and 32 dimensions: column 2j holds sin(position / 10000^(2j/32)), and column 2j + 1 the cosine of the same angle. Print its shape and the first four rows of the first six columns. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-7-answer
+#| echo: true
+angles = np.arange(60)[:, None] / 10000 ** (np.arange(0, 32, 2) / 32)
+P = np.zeros((60, 32))
+P[:, 0::2] = np.sin(angles)
+P[:, 1::2] = np.cos(angles)
+print("Positional encoding:", P.shape)
+pd.DataFrame(P[:4, :6]).round(3)
+```
+
+###
+
+Each row of this matrix is the code for one position, and row 0 alternates 0 and 1 because the sine of 0 is 0 and its cosine is 1. The first column moves fastest, from 0 to 0.841, 0.909, and 0.141 in three steps.
+
+### Exercise 8
+
+Add the first 11 rows of the positional encoding to the sentence's embeddings and rerun self-attention. Show the distance between the two outputs for "the", and whether reversing the sentence still leaves every output unchanged. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-8
+#| echo: false
+learnr2::question(
+  "Add the first 11 rows of the positional encoding to the sentence's embeddings and rerun self-attention. Show the distance between the two outputs for \"the\", and whether reversing the sentence still leaves every output unchanged. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-8-answer
+#| echo: true
+words = "The animal didn’t cross the street because it was too tired".lower().split()
+vocab = list(dict.fromkeys(words))
+embedding = dict(zip(vocab, np.random.default_rng(0).normal(size=(len(vocab), 32))))
+X = np.array([embedding[word] for word in words])
+angles = np.arange(60)[:, None] / 10000 ** (np.arange(0, 32, 2) / 32)
+P = np.zeros((60, 32))
+P[:, 0::2] = np.sin(angles)
+P[:, 1::2] = np.cos(angles)
+X_pos = X + P[:11]
+outputs = softmax(X_pos @ X_pos.T / np.sqrt(32), axis=1) @ X_pos
+X_rev = X[::-1] + P[:11]
+outputs_reversed = softmax(X_rev @ X_rev.T / np.sqrt(32), axis=1) @ X_rev
+print("Distance between the two outputs for 'the':", np.linalg.norm(outputs[0] - outputs[4]).round(2))
+print("Same outputs after reversing:", np.allclose(outputs, outputs_reversed[::-1]))
+```
+
+###
+
+With positions added, the two copies of "the" are 1.1 apart, and reversing the sentence changes the outputs. The chapter adds the encodings rather than concatenating them, which keeps each word's vector at 32 numbers.
+
+### Exercise 9
+
+Using the positional encoding alone, show the dot product between positions 0 and 0 + k, and between positions 20 and 20 + k, for offsets k of 0, 1, 2, 4, 8, and 16. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: transformers-and-positional-encoding-9
+#| echo: false
+learnr2::question(
+  "Using the positional encoding alone, show the dot product between positions 0 and 0 + k, and between positions 20 and 20 + k, for offsets k of 0, 1, 2, 4, 8, and 16. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-9-answer
+#| echo: true
+angles = np.arange(60)[:, None] / 10000 ** (np.arange(0, 32, 2) / 32)
+P = np.zeros((60, 32))
+P[:, 0::2] = np.sin(angles)
+P[:, 1::2] = np.cos(angles)
+offsets = [0, 1, 2, 4, 8, 16]
+pd.DataFrame({
+    "from_0": [P[0] @ P[k] for k in offsets],
+    "from_20": [P[20] @ P[20 + k] for k in offsets],
+}, index=pd.Index(offsets, name="offset")).round(2)
+```
+
+###
+
+The two columns are identical, so how alike two positions look depends only on how far apart they are, not on where they sit in the sentence. The dot product falls from 16 at offset 0 to 7.92 at offset 16, so nearby positions get similar codes.
+
+### Exercise 10
+
+Change the code to draw the 60 by 32 positional encoding matrix as a heatmap, with positions as rows and encoding dimensions as columns. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: transformers-and-positional-encoding-10
+#| echo: false
+learnr2::question(
+  "Change the code to draw the 60 by 32 positional encoding matrix as a heatmap, with positions as rows and encoding dimensions as columns. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-10-answer
+#| echo: true
+#| fig-alt: "Heatmap of a 60 by 32 positional encoding matrix, with positions as rows and encoding dimensions as columns. The left-hand columns alternate quickly between light and dark down the rows, while the right-hand columns change slowly or hardly at all."
+angles = np.arange(60)[:, None] / 10000 ** (np.arange(0, 32, 2) / 32)
+P = np.zeros((60, 32))
+P[:, 0::2] = np.sin(angles)
+P[:, 1::2] = np.cos(angles)
+fig, ax = plt.subplots(figsize=(5, 5))
+im = ax.imshow(P)
+fig.colorbar(im)
+plt.show()
+```
+
+###
+
+We see that each row has a real-valued “fingerprint” representing its location in the sequence. In this case, the left-most columns toggle fastest.
+
+### Exercise 11
+
+Finish the plot. Add a label to the color bar, a title, a subtitle stating the main finding, axis labels, and a caption giving the source. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: transformers-and-positional-encoding-11
+#| echo: false
+learnr2::question(
+  "Finish the plot. Add a label to the color bar, a title, a subtitle stating the main finding, axis labels, and a caption giving the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: transformers-and-positional-encoding-11-answer
+#| echo: true
+#| fig-alt: "Finished heatmap of the sinusoidal positional encoding for 60 positions and 32 dimensions, with values from -1 to 1 shown by color. As the subtitle says, every row has its own pattern, the left-hand columns alternate quickly down the rows, and the right-hand columns barely change."
+angles = np.arange(60)[:, None] / 10000 ** (np.arange(0, 32, 2) / 32)
+P = np.zeros((60, 32))
+P[:, 0::2] = np.sin(angles)
+P[:, 1::2] = np.cos(angles)
+fig, ax = plt.subplots(figsize=(6.5, 5.5))
+im = ax.imshow(P, aspect="auto")
+fig.colorbar(im, label="Encoding value")
+fig.suptitle("Sinusoidal Positional Encoding for 60 Positions", fontweight="bold")
+ax.set_title("Each position gets its own pattern, and the left-hand columns change fastest",
+             fontsize=10, color="#444444")
+ax.set_xlabel("Encoding dimension (column)")
+ax.set_ylabel("Position in the sequence (row)")
+ax.spines[["top", "right"]].set_visible(False)
+fig.text(0.01, 0.01, "Source: the chapter's sinusoidal encoding, with a base of 10,000",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+The same formula gives a code for any position up to about 10,000, unlike a learned table of position vectors, which covers only the lengths seen in training. Each code is a set of sine and cosine waves, so the code for one position can be turned into the code for any other by a rotation that depends only on the offset.
+
+### Exercise 12
+
+Describe what this graphic shows.
+
+```{r}
+#| label: transformers-and-positional-encoding-12
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The heatmap shows the positional encoding for 60 positions, one row per position and one column per encoding dimension. Every row has its own pattern of values between -1 and 1, and the left-hand columns change fastest down the rows while the right-hand columns barely change.
+
+###
+
+LLMs like GPT can generate text given an initial input prompt. GPT is a decoder-only transformer, whose masked self-attention lets each word attend only to the words before it.
+
+## Summary
+
+This tutorial covered [Chapter 15: Neural Networks for Sequences](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=533) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **NumPy**, **pandas**, and **SciPy** to compute attention by hand, first as kernel regression on a noisy curve and then as self-attention on a sentence, and **Matplotlib** to plot both.
+
+For more, see the chapter on [attention mechanisms and transformers](https://d2l.ai/chapter_attention-mechanisms-and-transformers/index.html) in *Dive into Deep Learning*, and the paper that introduced the transformer, [Attention Is All You Need](https://arxiv.org/abs/1706.03762).
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `neural-nets-sequences` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your neural-nets-sequences repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/neural-nets-sequences/blob/main/work.qmd
+```
+
+###
+
+BERT is a transformer encoder trained to fill in masked words, and its outputs serve as word embeddings for other tasks. BERT achieves state-of-the-art performance on many NLP tasks.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/neural-nets-sequences/work.html
+```
+
+###
+
+Note that the MHA layer combines information across the sequence, and the feedforward layer combines information across the dimensions at each location in parallel. The self-attention you computed by hand is one head of an MHA layer, with no learned projections of the queries, keys, and values.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "neural-nets-sequences")
+```

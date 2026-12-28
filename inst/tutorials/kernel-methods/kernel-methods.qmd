@@ -1,0 +1,1047 @@
+---
+title: "Kernel Methods"
+subtitle: "Kernels and Gaussian process regression on simulated data, then support vector machines on breast cancer biopsies."
+format: live-html
+engine: knitr
+toc: true
+toc-depth: 2
+learnr2:
+  ordering: 17
+---
+
+{{< include _extensions/r-wasm/live/_knitr.qmd >}}
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(out.width = "90%")
+library(reticulate)
+```
+
+```{python}
+#| label: setup-py
+#| include: false
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import RBF, ConstantKernel, Matern, WhiteKernel
+from sklearn.model_selection import GridSearchCV, cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+```
+
+## Student Information
+
+```{r}
+#| label: student-information-1
+#| echo: false
+learnr2::student_info()
+```
+
+## Introduction
+
+This tutorial covers [Chapter 17: Kernel Methods](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=597) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You will use **[scikit-learn](https://scikit-learn.org/stable/)** to fit Gaussian processes to a small simulated dataset and support vector machines to breast cancer biopsies, with **[NumPy](https://numpy.org/doc/stable/)** and **[pandas](https://pandas.pydata.org/docs/)** for the arithmetic and tables, and **[Matplotlib](https://matplotlib.org/stable/)** to plot both. Open this tutorial in Chrome or Edge, so that its voice questions work.
+
+### Exercise 1
+
+You should be doing this tutorial in a repo named `kernel-methods`. If you are not, create one and then connect to it.
+
+Create a new file, `work.qmd`, with the title `"Kernel Methods"` and your name as the author. In a bash Terminal, render it:
+
+```bash
+quarto render work.qmd
+```
+
+Open `work.html` with Live Server (right-click it in the Explorer -> **Open with Live Server**) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to "Render" when we want you to take these steps.
+
+Create a `.gitignore` with `work_files` followed by a blank line. Commit and push. Use AI however you like.
+
+If `show_file()` fails, it is probably because you have not yet loaded `library(learnr2)` in the R Terminal.
+
+In the R Terminal, run `show_file(".gitignore")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-1
+#| echo: false
+learnr2::question(
+  "You should be doing this tutorial in a repo named kernel-methods. If you are not, create one and then connect to it. Create a new file, work.qmd, with the title \"Kernel Methods\" and your name as the author. In a bash Terminal, render it: quarto render work.qmd Open work.html with Live Server (right-click it in the Explorer -> Open with Live Server) and keep the tab open. It refreshes on every render. Going forward, we will just tell you to \"Render\" when we want you to take these steps. Create a .gitignore with work_files followed by a blank line. Commit and push. Use AI however you like. If show_file() fails, it is probably because you have not yet loaded library(learnr2) in the R Terminal. In the R Terminal, run show_file(\".gitignore\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+work_files
+```
+
+###
+
+In this chapter, we consider nonparametric methods for regression and classification. The key to nonparametric methods is that we need a way to encode prior knowledge about the similarity of two input vectors.
+
+### Exercise 2
+
+Add a Python code chunk to `work.qmd` that imports **NumPy**, **pandas**, and **Matplotlib**'s plotting interface, along with the **scikit-learn** tools for the breast cancer data, Gaussian process regression and its kernels, support vector machines, standardizing, pipelines, cross-validation, and grid search. Add `execute: echo: false` to the YAML header. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-2
+#| echo: false
+learnr2::question(
+  "Add a Python code chunk to work.qmd that imports NumPy, pandas, and Matplotlib's plotting interface, along with the scikit-learn tools for the breast cancer data, Gaussian process regression and its kernels, support vector machines, standardizing, pipelines, cross-validation, and grid search. Add execute: echo: false to the YAML header. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from sklearn.datasets import load_breast_cancer
+from sklearn.gaussian_process import GaussianProcessRegressor
+from sklearn.gaussian_process.kernels import RBF, ConstantKernel, Matern, WhiteKernel
+from sklearn.model_selection import GridSearchCV, cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+```
+
+###
+
+**scikit-learn** covers the Gaussian processes and support vector machines of this chapter. For larger Gaussian process models, the chapter points to **[GPyTorch](https://gpytorch.ai/)**, which speeds up the matrix work with GPUs.
+
+### Exercise 3
+
+Create a `data` directory at the top level of the `kernel-methods` repo. In the bash Terminal, run `ls`.
+
+CP/CR.
+
+```{r}
+#| label: introduction-3
+#| echo: false
+learnr2::question(
+  "Create a data directory at the top level of the kernel-methods repo. In the bash Terminal, run ls. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+kernel-methods $ ls
+data  work.html  work.qmd  work_files
+```
+
+###
+
+The chapter's Gaussian process examples use small simulated datasets, and its support vector machine examples use made-up two-dimensional points. This tutorial simulates one dataset the way the chapter describes and takes the second from the breast cancer data that ships with **scikit-learn**.
+
+## Mercer kernels and Gaussian processes
+
+This section builds a kernel matrix for 20 noisy observations of a smooth function, draws random functions from Gaussian process priors, and fits Gaussian processes whose settings come from the data.
+
+### Exercise 1
+
+Download `gp_regression.csv` from `https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/kernel-methods/data/gp_regression.csv` and save it as `data/gp_regression.csv`. In the bash Terminal, run `ls data`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-1
+#| echo: false
+learnr2::question(
+  "Download gp_regression.csv from https://github.com/learnr2-tutorials/murphy.probabilistic/raw/refs/heads/main/inst/tutorials/kernel-methods/data/gp_regression.csv and save it as data/gp_regression.csv. In the bash Terminal, run ls data. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+kernel-methods $ ls data
+gp_regression.csv
+```
+
+###
+
+`gp_regression.csv` follows the chapter's own recipe: 20 inputs between -7.5 and 7.5, a random smooth function drawn from a Gaussian process with length scale 1 and signal standard deviation 1, and Gaussian noise with a standard deviation of 0.1. Because we made the data, we know the right answer that the models later in this section should find.
+
+### Exercise 2
+
+Add a chunk that reads `data/gp_regression.csv` and prints its size and its first five rows. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-2
+#| echo: false
+learnr2::question(
+  "Add a chunk that reads data/gp_regression.csv and prints its size and its first five rows. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-2-answer
+#| echo: true
+gp_data = pd.read_csv("data/gp_regression.csv")
+print(gp_data.shape)
+gp_data.head()
+```
+
+###
+
+The rows are sorted by `x`, and the first four inputs all sit between -7.5 and -6.8, so the data are bunched in places and sparse in others. To define similarity, we introduce the notion of a kernel function.
+
+### Exercise 3
+
+Compute the RBF kernel with length scale 1 between every pair of the 20 inputs, a 20 by 20 Gram matrix. Check that it is symmetric, and show its top-left 4 by 4 corner. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-3
+#| echo: false
+learnr2::question(
+  "Compute the RBF kernel with length scale 1 between every pair of the 20 inputs, a 20 by 20 Gram matrix. Check that it is symmetric, and show its top-left 4 by 4 corner. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-3-answer
+#| echo: true
+gp_data = pd.read_csv("data/gp_regression.csv")
+gram = RBF(length_scale=1.0)(gp_data[["x"]])
+print("Shape:", gram.shape)
+print("Symmetric:", np.allclose(gram, gram.T))
+pd.DataFrame(gram[:4, :4]).round(3)
+```
+
+###
+
+The most widely used kernel for real-valued inputs is the squared exponential kernel (SE), also called the exponentiated quadratic kernel (EQ), Gaussian kernel, or RBF kernel. Its value is 1 for a point with itself and falls toward 0 as two inputs move apart, so inputs 0 and 1, which are 0.21 apart, have a similarity of 0.979.
+
+### Exercise 4
+
+Change the code to show the smallest and largest eigenvalues of the Gram matrix. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-4
+#| echo: false
+learnr2::question(
+  "Change the code to show the smallest and largest eigenvalues of the Gram matrix. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-4-answer
+#| echo: true
+gp_data = pd.read_csv("data/gp_regression.csv")
+gram = RBF(length_scale=1.0)(gp_data[["x"]])
+eigenvalues = np.linalg.eigvalsh(gram)
+print("Smallest eigenvalue:", eigenvalues.min())
+print("Largest eigenvalue:", eigenvalues.max())
+```
+
+###
+
+A *Mercer kernel*, or positive definite kernel, is one whose Gram matrix has only positive eigenvalues for any set of distinct inputs, and every eigenvalue here is above 0. The smallest is tiny, about 0.00000002, because two pairs of inputs almost coincide, which is one reason Gaussian process software adds a little noise to the diagonal.
+
+### Exercise 5
+
+Draw three random functions on a grid of 200 points from -7.5 to 7.5, with seed 0, from a Gaussian process prior with an RBF kernel of length scale 1, and three from one with a Matern kernel of length scale 1 and smoothness 1/2. Plot them in two panels. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-5
+#| echo: false
+learnr2::question(
+  "Draw three random functions on a grid of 200 points from -7.5 to 7.5, with seed 0, from a Gaussian process prior with an RBF kernel of length scale 1, and three from one with a Matern kernel of length scale 1 and smoothness 1/2. Plot them in two panels. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-5-answer
+#| echo: true
+#| fig-alt: "Two side-by-side line plots, each with three random functions drawn on inputs from -7.5 to 7.5. The left panel, from an RBF kernel, shows smooth gently curving lines, while the right panel, from a Matern kernel with smoothness 1/2, shows jagged lines that change direction at every step."
+grid = np.linspace(-7.5, 7.5, 200).reshape(-1, 1)
+rng = np.random.default_rng(0)
+kernels = {"RBF": RBF(1.0), "Matern, smoothness 1/2": Matern(1.0, nu=0.5)}
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), sharey=True)
+for ax, (name, kernel) in zip(axes, kernels.items()):
+    draws = rng.multivariate_normal(np.zeros(200), kernel(grid) + 1e-8 * np.eye(200), size=3)
+    ax.plot(grid, draws.T)
+    ax.set_title(name)
+plt.show()
+```
+
+###
+
+The SE kernel gives rise to functions that are infinitely differentiable, and therefore are very smooth. A Matern kernel with smoothness 1/2 gives functions that are continuous but have no slope anywhere, so the right-hand draws look like a random walk.
+
+### Exercise 6
+
+Start a new chunk. Fit a Gaussian process to the 20 points with its kernel fixed at the true settings: signal variance 1 times an RBF kernel of length scale 1, plus noise variance 0.01. Show its predicted mean and standard deviation at x of 0, 2.5, and 10. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-6
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Fit a Gaussian process to the 20 points with its kernel fixed at the true settings: signal variance 1 times an RBF kernel of length scale 1, plus noise variance 0.01. Show its predicted mean and standard deviation at x of 0, 2.5, and 10. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-6-answer
+#| echo: true
+gp_data = pd.read_csv("data/gp_regression.csv")
+kernel = ConstantKernel(1.0, "fixed") * RBF(1.0, "fixed") + WhiteKernel(0.01, "fixed")
+gp = GaussianProcessRegressor(kernel, optimizer=None).fit(gp_data[["x"]], gp_data["y"])
+new_x = pd.DataFrame({"x": [0, 2.5, 10]})
+mean, sd = gp.predict(new_x, return_std=True)
+new_x.assign(mean=mean, sd=sd).round(2)
+```
+
+###
+
+At 2.5, between observed points, the standard deviation is only 0.2, but at 10, far beyond the data, the mean falls back to the prior's 0 and the standard deviation rises to 1. The further a prediction is from the data, the more a Gaussian process falls back on its prior.
+
+### Exercise 7
+
+Add a second Gaussian process with the chapter's overly smooth settings, length scale 3, signal standard deviation 1.16, and noise standard deviation 0.89. Show each model's log marginal likelihood. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-7
+#| echo: false
+learnr2::question(
+  "Add a second Gaussian process with the chapter's overly smooth settings, length scale 3, signal standard deviation 1.16, and noise standard deviation 0.89. Show each model's log marginal likelihood. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-7-answer
+#| echo: true
+gp_data = pd.read_csv("data/gp_regression.csv")
+settings = {"true": (1.0, 1.0, 0.1), "smooth": (3.0, 1.16, 0.89)}
+for name, (length, signal, noise) in settings.items():
+    kernel = ConstantKernel(signal ** 2, "fixed") * RBF(length, "fixed") + WhiteKernel(noise ** 2, "fixed")
+    gp = GaussianProcessRegressor(kernel, optimizer=None).fit(gp_data[["x"]], gp_data["y"])
+    print(name, "log marginal likelihood:", gp.log_marginal_likelihood_value_.round(2))
+```
+
+###
+
+Most kernels have some free parameters, which can have a large effect on the predictions from the model. The *log marginal likelihood*, the probability of the observed data averaged over every function the prior allows, is -6.82 for the true settings and -22.85 for the smooth ones, so the data strongly favor the true settings.
+
+### Exercise 8
+
+Now let the Gaussian process choose its own settings by maximizing the log marginal likelihood, starting from signal variance 1, length scale 1, and noise variance 0.1. Show the fitted kernel and its log marginal likelihood. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-8
+#| echo: false
+learnr2::question(
+  "Now let the Gaussian process choose its own settings by maximizing the log marginal likelihood, starting from signal variance 1, length scale 1, and noise variance 0.1. Show the fitted kernel and its log marginal likelihood. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-8-answer
+#| echo: true
+gp_data = pd.read_csv("data/gp_regression.csv")
+kernel = ConstantKernel(1.0) * RBF(1.0) + WhiteKernel(0.1)
+gp = GaussianProcessRegressor(kernel, random_state=0).fit(gp_data[["x"]], gp_data["y"])
+print("Fitted kernel:", gp.kernel_)
+print("Log marginal likelihood:", gp.log_marginal_likelihood_value_.round(2))
+```
+
+###
+
+Given an expression for the log marginal likelihood and its derivative, we can estimate the kernel parameters using any standard gradient-based optimizer. With only 20 points it lands near the truth, at a signal standard deviation of 0.663 and a length scale of 0.764, with a log marginal likelihood of -4.85.
+
+### Exercise 9
+
+Change the code to plot the 20 points with the predicted mean and a band of two standard deviations from -10 to 10, in two panels, one for the true settings and one for the smooth settings. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-9
+#| echo: false
+learnr2::question(
+  "Change the code to plot the 20 points with the predicted mean and a band of two standard deviations from -10 to 10, in two panels, one for the true settings and one for the smooth settings. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-9-answer
+#| echo: true
+#| fig-alt: "Two side-by-side panels, each with 20 data points, a predicted mean curve, and a shaded band from -10 to 10. In the left panel the curve passes through the points with a narrow band that widens beyond the data, and in the right panel the curve is a gentle wave that misses many points inside a wide band."
+gp_data = pd.read_csv("data/gp_regression.csv")
+grid = pd.DataFrame({"x": np.linspace(-10, 10, 300)})
+settings = {"true": (1.0, 1.0, 0.1), "smooth": (3.0, 1.16, 0.89)}
+fig, axes = plt.subplots(1, 2, figsize=(9, 3.8), sharey=True)
+for ax, (name, (length, signal, noise)) in zip(axes, settings.items()):
+    kernel = ConstantKernel(signal ** 2, "fixed") * RBF(length, "fixed") + WhiteKernel(noise ** 2, "fixed")
+    gp = GaussianProcessRegressor(kernel, optimizer=None).fit(gp_data[["x"]], gp_data["y"])
+    mean, sd = gp.predict(grid, return_std=True)
+    ax.fill_between(grid["x"], mean - 2 * sd, mean + 2 * sd, alpha=0.2)
+    ax.plot(grid["x"], mean)
+    ax.scatter(gp_data["x"], gp_data["y"], color="black", s=15)
+    ax.set_title(name)
+plt.show()
+```
+
+###
+
+With the true settings the mean bends through every cluster of points and the band is thin near the data. With the smooth settings most of the variation is called noise, so the curve barely moves and the band is wide everywhere.
+
+### Exercise 10
+
+Finish the plot. Give each panel a label with its settings and log marginal likelihood, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Give each panel a label with its settings and log marginal likelihood, and add a title, a subtitle stating the main finding, axis labels, a caption giving the source, a light grid, and no top or right spines. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: mercer-kernels-and-gaussian-processes-10-answer
+#| echo: true
+#| fig-alt: "Finished two-panel plot of Gaussian process fits to 20 simulated points, each with a predicted mean curve and a band of two standard deviations from -10 to 10. The left panel, with length scale 1, follows the points closely with a log marginal likelihood of -6.82, and the right panel, with length scale 3, is overly smooth with a wide band and a log marginal likelihood of -22.85, as the subtitle says."
+gp_data = pd.read_csv("data/gp_regression.csv")
+grid = pd.DataFrame({"x": np.linspace(-10, 10, 300)})
+settings = {"true": (1.0, 1.0, 0.1), "smooth": (3.0, 1.16, 0.89)}
+fig, axes = plt.subplots(1, 2, figsize=(9, 4.2), sharey=True)
+for ax, (name, (length, signal, noise)) in zip(axes, settings.items()):
+    kernel = ConstantKernel(signal ** 2, "fixed") * RBF(length, "fixed") + WhiteKernel(noise ** 2, "fixed")
+    gp = GaussianProcessRegressor(kernel, optimizer=None).fit(gp_data[["x"]], gp_data["y"])
+    mean, sd = gp.predict(grid, return_std=True)
+    ax.fill_between(grid["x"], mean - 2 * sd, mean + 2 * sd, alpha=0.2, label="Mean ± 2 SD")
+    ax.plot(grid["x"], mean, label="Predicted mean")
+    ax.scatter(gp_data["x"], gp_data["y"], color="black", s=15, label="Observations (20)")
+    ax.set_title(f"Length scale {length:g}, signal SD {signal:g}, noise SD {noise:g}\n"
+                 f"log marginal likelihood {gp.log_marginal_likelihood_value_:.2f}", fontsize=9.5)
+    ax.set_xlabel("x")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(True, alpha=0.3)
+axes[0].set_ylabel("y")
+axes[0].legend(frameon=False, fontsize=8, loc="lower left")
+fig.suptitle("Gaussian Process Fits Under Two Kernel Settings", fontweight="bold")
+fig.text(0.5, 0.915, "The true settings fit the points and score far higher than the overly smooth ones",
+         ha="center", fontsize=9.5, color="#444444")
+fig.text(0.01, 0.01, "Source: 20 points simulated from a Gaussian process, following the chapter (seed 0)",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.03, 1, 0.92])
+plt.show()
+```
+
+###
+
+The left panel's band pinches in at every observation and opens up beyond 6.5, where there is no data. A Gaussian process reports exactly this kind of uncertainty for free, which makes it popular for problems with little data, such as tuning the settings of other models.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The plot shows two Gaussian process fits to the same 20 simulated points, each with a predicted mean and a band of two standard deviations. With length scale 1 the curve follows the points and the log marginal likelihood is -6.82, while with length scale 3 the curve is too smooth, the band is wide, and the log marginal likelihood is -22.85.
+
+###
+
+A Gaussian process needs the inverse of the 20 by 20 kernel matrix here, and the cost of that inverse grows with the cube of the number of points. A simple approach to speeding up GP inference is to use less data.
+
+### Exercise 12
+
+Stage `work.qmd`, commit with the message below, and push to GitHub:
+
+```default
+Add Gaussian process regression
+```
+
+In the bash Terminal, run `git log --oneline -3`.
+
+CP/CR.
+
+```{r}
+#| label: mercer-kernels-and-gaussian-processes-12
+#| echo: false
+learnr2::question(
+  "Stage work.qmd, commit with the message \"Add Gaussian process regression\", and push to GitHub. In the bash Terminal, run git log --oneline -3. CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+kernel-methods $ git log --oneline -3
+4b7e2c9 Add Gaussian process regression
+91d3a06 Initial setup with work.qmd and .gitignore
+```
+
+###
+
+Multiplying two positive-definite kernels together always results in another positive definite kernel. That rule, and a matching one for adding kernels, is why the signal variance times the RBF kernel, plus a noise kernel, was a valid kernel for every model in this section.
+
+## Support vector machines
+
+This section classifies breast cancer biopsies with support vector machines, first with raw measurements and then with standardized ones, and searches a grid of settings for the best model.
+
+### Exercise 1
+
+Start a new chunk. Load the breast cancer data that ships with **scikit-learn** and print the size of its feature table and the number of benign and malignant tumors. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: support-vector-machines-1
+#| echo: false
+learnr2::question(
+  "Start a new chunk. Load the breast cancer data that ships with scikit-learn and print the size of its feature table and the number of benign and malignant tumors. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-1-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+print(cancer.data.shape)
+pd.Series(cancer.target_names[cancer.target]).value_counts()
+```
+
+###
+
+The data describe 569 breast masses from the University of Wisconsin, each with 30 features computed from a digitized image of a fine needle aspirate. With 357 benign tumors, a model that called every tumor benign would be right 62.7% of the time.
+
+### Exercise 2
+
+Change the code to show the three features with the smallest standard deviations and the three with the largest. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: support-vector-machines-2
+#| echo: false
+learnr2::question(
+  "Change the code to show the three features with the smallest standard deviations and the three with the largest. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-2-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+spread = cancer.data.std().sort_values()
+pd.concat([spread.head(3), spread.tail(3)]).round(4)
+```
+
+###
+
+The standard deviation of the worst area, 569.3570, is more than 200,000 times that of the fractal dimension error, 0.0026. Any distance computed on these raw features is almost entirely a distance in area.
+
+### Exercise 3
+
+Show the 5-fold cross-validated accuracy of a support vector machine with an RBF kernel and default settings, fit to the raw features. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: support-vector-machines-3
+#| echo: false
+learnr2::question(
+  "Show the 5-fold cross-validated accuracy of a support vector machine with an RBF kernel and default settings, fit to the raw features. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-3-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+X, y = cancer.data, cancer.target
+print("Raw features:", cross_val_score(SVC(), X, y, cv=5).mean().round(3))
+```
+
+###
+
+There may be many lines that separate the data. However, intuitively we would like to pick the one that has maximum margin, which is the distance of the closest point to the decision boundary, since this will give us the most robust solution.
+
+### Exercise 4
+
+Add the cross-validated accuracy of the same model when each feature is first standardized to mean 0 and standard deviation 1. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: support-vector-machines-4
+#| echo: false
+learnr2::question(
+  "Add the cross-validated accuracy of the same model when each feature is first standardized to mean 0 and standard deviation 1. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-4-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+X, y = cancer.data, cancer.target
+print("Raw features:", cross_val_score(SVC(), X, y, cv=5).mean().round(3))
+print("Standardized features:", cross_val_score(make_pipeline(StandardScaler(), SVC()), X, y, cv=5).mean().round(3))
+```
+
+###
+
+Note that it is important to scale the input variables before using an SVM, otherwise the margin measures distance of a point to the boundary using all input dimensions equally. Standardizing raises the accuracy from 0.912 to 0.974, cutting the error rate from 8.8% to 2.6%.
+
+### Exercise 5
+
+Fit the standardized model to all 569 tumors and show how many training points are support vectors in each class, and what share of the data they are. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: support-vector-machines-5
+#| echo: false
+learnr2::question(
+  "Fit the standardized model to all 569 tumors and show how many training points are support vectors in each class, and what share of the data they are. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-5-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+X, y = cancer.data, cancer.target
+svm = make_pipeline(StandardScaler(), SVC()).fit(X, y)
+n_support = svm[-1].n_support_
+print("Support vectors by class:", dict(zip(cancer.target_names.tolist(), n_support.tolist())))
+print("Share of the data:", (n_support.sum() / len(y)).round(3))
+```
+
+###
+
+Only 119 of the 569 tumors, 20.9%, are *support vectors*, the points on or inside the margin that the boundary depends on. The rest could be deleted without changing a single prediction, which makes the model a *sparse* kernel method.
+
+### Exercise 6
+
+In your own words, what is a support vector?
+
+```{r}
+#| label: support-vector-machines-6
+#| echo: false
+learnr2::question(
+  "In your own words, what is a support vector?",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+A support vector is a training point that lies on the margin or inside it, close to the decision boundary. Only these points decide where the boundary goes, so the others could be dropped without changing the model's predictions.
+
+###
+
+The kernel trick allows us to avoid having to deal with an explicit feature representation of our data, and allows us to easily apply classifiers to structured objects, such as strings and graphs. With an RBF kernel, the support vector machine draws a curved boundary in the 30 features while only ever computing similarities between pairs of tumors.
+
+### Exercise 7
+
+Search over a grid of the cost C, from 2^-5 to 2^15 in powers of 2^4, and the RBF precision γ, from 2^-15 to 2^1 in powers of 2^4, scoring each standardized model by 5-fold cross-validated accuracy. Show the best pair and its accuracy. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: support-vector-machines-7
+#| echo: false
+learnr2::question(
+  "Search over a grid of the cost C, from 2^-5 to 2^15 in powers of 2^4, and the RBF precision gamma, from 2^-15 to 2^1 in powers of 2^4, scoring each standardized model by 5-fold cross-validated accuracy. Show the best pair and its accuracy. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-7-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+X, y = cancer.data, cancer.target
+grid = {"svc__C": 2.0 ** np.arange(-5, 16, 4), "svc__gamma": 2.0 ** np.arange(-15, 2, 4)}
+search = GridSearchCV(make_pipeline(StandardScaler(), SVC()), grid, cv=5).fit(X, y)
+print("Best settings:", {name: float(value) for name, value in search.best_params_.items()})
+print("Best accuracy:", search.best_score_.round(3))
+```
+
+###
+
+The best pair is C = 8, or $2^3$, with γ = 0.0078125, or $2^{-7}$, for an accuracy of 0.977, a little above the 0.974 of the default settings. A search over powers of 2 for both settings is what the authors of the widely used **[LIBSVM](https://www.csie.ntu.edu.tw/~cjlin/libsvm/)** library recommend, and the chapter repeats their advice.
+
+### Exercise 8
+
+Change the code to show the cross-validated misclassification rate for every pair as a table, with one row for each C and one column for each γ. Render.
+
+In the R Terminal, run `show_file("work.qmd")`.
+
+CP/CR.
+
+```{r}
+#| label: support-vector-machines-8
+#| echo: false
+learnr2::question(
+  "Change the code to show the cross-validated misclassification rate for every pair as a table, with one row for each C and one column for each gamma. Render. In the R Terminal, run show_file(\"work.qmd\"). CP/CR.",
+  type = "reflection",
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-8-answer
+#| echo: true
+cancer = load_breast_cancer(as_frame=True)
+X, y = cancer.data, cancer.target
+grid = {"svc__C": 2.0 ** np.arange(-5, 16, 4), "svc__gamma": 2.0 ** np.arange(-15, 2, 4)}
+search = GridSearchCV(make_pipeline(StandardScaler(), SVC()), grid, cv=5).fit(X, y)
+results = pd.DataFrame(search.cv_results_)
+(1 - results.pivot_table(index="param_svc__C", columns="param_svc__gamma", values="mean_test_score")).round(3)
+```
+
+###
+
+Many cells show 0.373, exactly the share of malignant tumors, which means those models call every tumor benign. The good cells run along a diagonal, where a larger γ goes with a smaller C, so the two settings have to be chosen together.
+
+### Exercise 9
+
+Change the code to draw that table as a heatmap, with C on one axis and γ on the other, both labeled by their powers of 2. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: support-vector-machines-9
+#| echo: false
+learnr2::question(
+  "Change the code to draw that table as a heatmap, with C on one axis and gamma on the other, both labeled by their powers of 2. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-9-answer
+#| echo: true
+#| fig-alt: "Heatmap of cross-validated misclassification rate for 30 support vector machines, with cost C from 2^-5 to 2^15 on the vertical axis and RBF precision gamma from 2^-15 to 2^1 on the horizontal axis. The brightest cells, with the highest error, fill the right-hand column and the lower left corner, and dark, low-error cells form a band between them."
+cancer = load_breast_cancer(as_frame=True)
+X, y = cancer.data, cancer.target
+grid = {"svc__C": 2.0 ** np.arange(-5, 16, 4), "svc__gamma": 2.0 ** np.arange(-15, 2, 4)}
+search = GridSearchCV(make_pipeline(StandardScaler(), SVC()), grid, cv=5).fit(X, y)
+results = pd.DataFrame(search.cv_results_)
+error = 1 - results.pivot_table(index="param_svc__C", columns="param_svc__gamma", values="mean_test_score")
+fig, ax = plt.subplots(figsize=(6, 4.5))
+im = ax.imshow(error, origin="lower")
+ax.set_xticks(range(error.shape[1]), [f"2^{int(np.log2(g))}" for g in error.columns])
+ax.set_yticks(range(error.shape[0]), [f"2^{int(np.log2(c))}" for c in error.index])
+fig.colorbar(im)
+plt.show()
+```
+
+###
+
+The right-hand column, with γ = 2, fails at every cost, because such narrow kernels make every tumor look unlike every other one. The lower left fails too, where a wide kernel and heavy regularization together flatten the boundary to a constant.
+
+### Exercise 10
+
+Finish the plot. Print each cell's error as a percentage inside it, label the color bar, and add a title, a subtitle stating the main finding, axis labels, and a caption giving the source. Render.
+
+Take a screenshot of the plot in your rendered page and paste it below.
+
+```{r}
+#| label: support-vector-machines-10
+#| echo: false
+learnr2::question(
+  "Finish the plot. Print each cell's error as a percentage inside it, label the color bar, and add a title, a subtitle stating the main finding, axis labels, and a caption giving the source. Render. Take a screenshot of the plot in your rendered page and paste it below.",
+  type = "reflection",
+  allow_image = TRUE,
+  allow_text = FALSE,
+  show_text = FALSE
+)
+```
+
+###
+
+```{python}
+#| label: support-vector-machines-10-answer
+#| echo: true
+#| fig-alt: "Finished heatmap of 5-fold cross-validated misclassification rate for support vector machines on 569 tumors, with cost C from 2^-5 to 2^15 and RBF precision gamma from 2^-15 to 2^1, each cell labeled with its error. As the subtitle says, the error is lowest, 2.3%, in a diagonal band of good settings, while the right-hand column and the lower left corner sit at 37.3%, where every tumor is called benign."
+cancer = load_breast_cancer(as_frame=True)
+X, y = cancer.data, cancer.target
+grid = {"svc__C": 2.0 ** np.arange(-5, 16, 4), "svc__gamma": 2.0 ** np.arange(-15, 2, 4)}
+search = GridSearchCV(make_pipeline(StandardScaler(), SVC()), grid, cv=5).fit(X, y)
+results = pd.DataFrame(search.cv_results_)
+error = 1 - results.pivot_table(index="param_svc__C", columns="param_svc__gamma", values="mean_test_score")
+fig, ax = plt.subplots(figsize=(7, 5))
+im = ax.imshow(error, origin="lower", aspect="auto")
+ax.set_xticks(range(error.shape[1]), [f"$2^{{{int(np.log2(g))}}}$" for g in error.columns])
+ax.set_yticks(range(error.shape[0]), [f"$2^{{{int(np.log2(c))}}}$" for c in error.index])
+for i in range(error.shape[0]):
+    for j in range(error.shape[1]):
+        ax.text(j, i, f"{error.iloc[i, j]:.1%}", ha="center", va="center", fontsize=8.5,
+                color="black" if error.iloc[i, j] > 0.2 else "white")
+fig.colorbar(im, label="Misclassification rate (5-fold CV)")
+fig.suptitle("Cross-Validated Error of an RBF Support Vector Machine", fontweight="bold")
+ax.set_title("Error is lowest, 2.3%, in a diagonal band of C and γ", fontsize=10, color="#444444")
+ax.set_xlabel("RBF precision γ")
+ax.set_ylabel("Cost C")
+ax.spines[["top", "right"]].set_visible(False)
+fig.text(0.01, 0.01, "Source: Wisconsin breast cancer data (569 tumors), as shipped with scikit-learn",
+         fontsize=8.5, color="#555555")
+fig.tight_layout(rect=[0, 0.04, 1, 1])
+plt.show()
+```
+
+###
+
+Between the failed corners, a whole band of settings comes within about three points of the best error of 2.3%, so avoiding the corners matters more than finding the single best cell. The same search on unscaled features would need a very different grid, another reason to standardize first.
+
+### Exercise 11
+
+Describe what this graphic shows.
+
+```{r}
+#| label: support-vector-machines-11
+#| echo: false
+learnr2::question(
+  "Describe what this graphic shows.",
+  type = "reflection",
+  allow_audio = TRUE,
+  allow_text = FALSE,
+  max_seconds = 45,
+  show_text = FALSE
+)
+```
+
+###
+
+The heatmap shows the cross-validated error of support vector machines on 569 breast tumors for 30 pairs of cost C and RBF precision γ. The error is lowest, 2.3%, at C of $2^3$ and γ of $2^{-7}$, in a diagonal band of good settings, while the right-hand column and the lower left corner sit at 37.3%, where every tumor is called benign.
+
+###
+
+SVMs are inherently a binary classifier. They also give no probabilities of their own, so a Gaussian process classifier or a logistic regression is the better choice when a doctor needs the chance that a tumor is malignant.
+
+## Summary
+
+This tutorial covered [Chapter 17: Kernel Methods](https://github.com/probml/pml-book/releases/download/2025-04-18/book1.pdf#page=597) from [*Probabilistic Machine Learning: An Introduction*](https://probml.github.io/pml-book/book1.html) by Kevin P. Murphy. You used **scikit-learn** to fit Gaussian processes to a small simulated dataset and support vector machines to breast cancer biopsies, with **NumPy** and **pandas** for the arithmetic and tables, and **Matplotlib** to plot both.
+
+For more, see the **scikit-learn** user guide on [Gaussian processes](https://scikit-learn.org/stable/modules/gaussian_process.html) and on [support vector machines](https://scikit-learn.org/stable/modules/svm.html), and the free book [*Gaussian Processes for Machine Learning*](https://gaussianprocess.org/gpml/) by Carl Rasmussen and Christopher Williams.
+
+Many sentences in this tutorial come from the chapter, unaltered, used under the book's [CC BY-NC-ND license](https://probml.github.io/pml-book/book1.html).
+
+### Exercise 1
+
+Render `work.qmd` one last time and check that both finished graphics look clean. Commit and push all changes to GitHub.
+
+Open your `kernel-methods` repo on GitHub, click `work.qmd`, and paste the URL of that page below.
+
+```{r}
+#| label: summary-1
+#| echo: false
+learnr2::question(
+  "Render work.qmd one last time and check that both finished graphics look clean. Commit and push all changes to GitHub. Open your kernel-methods repo on GitHub, click work.qmd, and paste the URL of that page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://github.com/your-username/kernel-methods/blob/main/work.qmd
+```
+
+###
+
+Both halves of your page use the same RBF kernel, once to define a prior over functions and once to measure the similarity of two tumors. The Gaussian process chose its settings by maximizing the marginal likelihood, while the support vector machine needed a cross-validated grid search.
+
+### Exercise 2
+
+Publish `work.qmd` to GitHub Pages by running this command in the bash Terminal:
+
+```bash
+quarto publish gh-pages work.qmd
+```
+
+Paste the published URL of your page below.
+
+```{r}
+#| label: summary-2
+#| echo: false
+learnr2::question(
+  "Publish work.qmd to GitHub Pages by running quarto publish gh-pages work.qmd in the bash Terminal. Paste the published URL of your page below.",
+  type = "reflection_editable",
+  show_text = FALSE
+)
+```
+
+###
+
+```{.output}
+https://your-username.github.io/kernel-methods/work.html
+```
+
+###
+
+The principle advantage of sparsity is that prediction at test time is usually faster. A Gaussian process uses every training point for every prediction, while the support vector machine you fit needs only its 119 support vectors.
+
+## Your Answers
+
+```{r}
+#| label: your-answers-1
+#| echo: false
+learnr2::question(
+  "How many minutes, approximately, did it take you to complete this tutorial? For example, an hour and a half would be 90 minutes.",
+  type = "reflection_editable",
+  validate = "integer"
+)
+```
+
+```{r}
+#| label: your-answers-2
+#| echo: false
+learnr2::download_answers_button(filename_prefix = "kernel-methods")
+```
